@@ -11,9 +11,13 @@ internal class SprintTrack(
 ) {
     private var previous = origin
     private var beforePrevious: GeoPoint? = null
+    private var approachStart: GeoPoint? = null
     private var anchor = origin
+    private var precedingAnchor: GeoPoint? = null
     private var anchorDistanceM = 0.0
     private var moving = false
+    private val speed = SpeedEstimate()
+    private var positionM = 0.0
     private val path = mutableListOf<GeoPoint>()
     var distanceM = 0.0
         private set
@@ -40,7 +44,10 @@ internal class SprintTrack(
             path += previous.point
         }
 
-        val nextDistance = measure(fix)
+        val previousPosition = positionM
+        positionM = measure(fix)
+        val nextDistance = speed.estimate(previous, fix, positionM, previousPosition, distanceM)
+        if (speed.inconsistent) weakGps = true
         if (nextDistance + 1e-5 >= targetM) {
             val weight = ((targetM - distanceM) / (nextDistance - distanceM)).coerceIn(0.0, 1.0)
             val crossing = previous.elapsedMs + ((fix.elapsedMs - previous.elapsedMs) * weight).roundToLong()
@@ -49,6 +56,7 @@ internal class SprintTrack(
         }
         if (nextDistance > distanceM && path.last().distanceTo(fix.point) >= 1.0) path += fix.point
         distanceM = nextDistance
+        approachStart = beforePrevious
         beforePrevious = previous.point
         previous = fix
         return null
@@ -59,9 +67,10 @@ internal class SprintTrack(
         // slightly different positions. A missing speed (or missing uncertainty) is fine.
         if (previous.stationary() && fix.stationary()) {
             moving = false
+            precedingAnchor = null
             anchor = fix
-            anchorDistanceM = distanceM
-            return distanceM
+            anchorDistanceM = positionM
+            return positionM
         }
 
         // Measure chords from a stable point instead of accumulating GPS jitter. On a
@@ -71,20 +80,26 @@ internal class SprintTrack(
         val prior = anchor.point.distanceTo(previous.point)
         val step = previous.point.distanceTo(fix.point)
         var chord = anchor.point.distanceTo(fix.point)
-        // A reversal across the error radius while standing still is not a U-turn.
-        val turn = chord * chord < prior * prior + step * step + prior * step // > 60 degrees
-        val bend = turn && prior >= max(8.0, noise * 3) && step >= noise &&
-            hasApproach(prior, noise)
-        if (bend) {
+        // A recent anchor can be too close to the turn to establish a heading.
+        // Look back one chord, but require a coherent approach over several samples.
+        val minApproach = max(8.0, noise * 4)
+        val start = if (prior >= minApproach) anchor.point else precedingAnchor
+        if (start != null && step >= noise && isTurn(start, fix.point, step, noise, minApproach)) {
+            precedingAnchor = null
             anchor = previous
-            anchorDistanceM = distanceM
+            anchorDistanceM = positionM
             chord = step
         }
         // After movement is established, a new anchor must not delay the finish until
         // the runner has moved another full error radius past it.
         if (chord >= min(noise, 8.0)) moving = true
-        val next = if (moving) max(distanceM, anchorDistanceM + chord) else distanceM
-        if (chord >= max(16.0, 4.5 * noise)) {
+        val next = if (moving) max(positionM, anchorDistanceM + chord) else positionM
+        // Require an approach before committing a long chord. Otherwise an isolated
+        // outlier can become a new anchor and its return can double the distance.
+        if (chord >= max(16.0, 4.5 * noise) && prior >= 0.4 * chord &&
+            prior + step <= chord + noise
+        ) {
+            precedingAnchor = anchor.point
             anchor = fix
             anchorDistanceM = next
         }
@@ -93,12 +108,21 @@ internal class SprintTrack(
 
     // A turn requires an approach along the old leg. A single spurious position
     // followed by a return to the original location cannot establish that approach.
-    private fun hasApproach(prior: Double, noise: Double): Boolean {
+    private fun isTurn(start: GeoPoint, end: GeoPoint, step: Double, noise: Double, minApproach: Double): Boolean {
+        val prior = start.distanceTo(previous.point)
+        if (prior < minApproach) return false
+        val chord = start.distanceTo(end)
+        if (chord * chord >= prior * prior + step * step + prior * step) return false // turn ≤ 60°
         val support = beforePrevious ?: return false
-        val before = anchor.point.distanceTo(support)
+        val before = start.distanceTo(support)
         val lastStep = support.distanceTo(previous.point)
+        val earlier = approachStart ?: return false
+        val approach = earlier.distanceTo(support)
+        val direct = earlier.distanceTo(previous.point)
         return before >= prior * 0.3 && lastStep <= prior * 0.75 &&
-            before + lastStep <= prior + noise * 0.25
+            before + lastStep <= prior + noise * 0.25 &&
+            approach + lastStep <= direct + noise * 0.2 &&
+            start.distanceTo(earlier) < before
     }
 }
 
