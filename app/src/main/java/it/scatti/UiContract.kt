@@ -18,7 +18,7 @@ interface AppActions {
     fun testSound()
     fun pause()
     fun resume()
-    fun finish()
+    fun finishSession()
     fun share(record: WorkoutRecord)
     fun delete(record: WorkoutRecord)
     fun resultShown()

@@ -1,0 +1,137 @@
+package it.scatti.core
+
+import kotlin.math.*
+
+/** A single attempt. A discarded attempt never contributes coordinates or elapsed time. */
+internal class SprintTrack(
+    val startMs: Long,
+    origin: GpsFix,
+    var weakGps: Boolean,
+    private var stillAtStart: Boolean,
+) {
+    private var previous = origin
+    private var beforePrevious: GeoPoint? = null
+    private var anchor = origin
+    private var anchorDistanceM = 0.0
+    private var moving = false
+    private val path = mutableListOf<GeoPoint>()
+    var distanceM = 0.0
+        private set
+
+    fun add(fix: GpsFix, targetM: Int, number: Int): SprintResult? {
+        // A sample recorded before the cue can arrive after it. Use it only to refine
+        // the start. Interpolate a moving start so the recovery stays outside the track.
+        if (fix.elapsedMs <= startMs) {
+            stillAtStart = fix.stationary(previous)
+            previous = fix
+            anchor = fix
+            return null
+        }
+        if (path.isEmpty()) {
+            if (previous.elapsedMs < startMs) {
+                val weight = if (stillAtStart) 0.0 else {
+                    (startMs - previous.elapsedMs).toDouble() / (fix.elapsedMs - previous.elapsedMs)
+                }
+                previous = previous.copy(
+                    point = previous.point.interpolate(fix.point, weight), elapsedMs = startMs,
+                )
+                anchor = previous
+            }
+            path += previous.point
+        }
+
+        val nextDistance = measure(fix)
+        if (nextDistance + 1e-5 >= targetM) {
+            val weight = ((targetM - distanceM) / (nextDistance - distanceM)).coerceIn(0.0, 1.0)
+            val crossing = previous.elapsedMs + ((fix.elapsedMs - previous.elapsedMs) * weight).roundToLong()
+            val end = previous.point.interpolate(fix.point, weight)
+            return SprintResult(number, crossing - startMs, weakGps, path + end)
+        }
+        if (nextDistance > distanceM && path.last().distanceTo(fix.point) >= 1.0) path += fix.point
+        distanceM = nextDistance
+        beforePrevious = previous.point
+        previous = fix
+        return null
+    }
+
+    private fun measure(fix: GpsFix): Double {
+        // A measured zero with a tight speed uncertainty is more useful than two
+        // slightly different positions. A missing speed (or missing uncertainty) is fine.
+        if (previous.stationary() && fix.stationary()) {
+            moving = false
+            anchor = fix
+            anchorDistanceM = distanceM
+            return distanceM
+        }
+
+        // Measure chords from a stable point instead of accumulating GPS jitter. On a
+        // straight, a fix coming back towards the anchor does not add another step.
+        // Commit a new chord every ~16 m or at a pronounced change of direction.
+        val noise = maxOf(anchor.accuracyM, previous.accuracyM, fix.accuracyM, 2.0)
+        val prior = anchor.point.distanceTo(previous.point)
+        val step = previous.point.distanceTo(fix.point)
+        var chord = anchor.point.distanceTo(fix.point)
+        // A reversal across the error radius while standing still is not a U-turn.
+        val turn = chord * chord < prior * prior + step * step + prior * step // > 60 degrees
+        val bend = turn && prior >= max(8.0, noise * 3) && step >= noise &&
+            hasApproach(prior, noise)
+        if (bend) {
+            anchor = previous
+            anchorDistanceM = distanceM
+            chord = step
+        }
+        // After movement is established, a new anchor must not delay the finish until
+        // the runner has moved another full error radius past it.
+        if (chord >= min(noise, 8.0)) moving = true
+        val next = if (moving) max(distanceM, anchorDistanceM + chord) else distanceM
+        if (chord >= max(16.0, 4.5 * noise)) {
+            anchor = fix
+            anchorDistanceM = next
+        }
+        return next
+    }
+
+    // A turn requires an approach along the old leg. A single spurious position
+    // followed by a return to the original location cannot establish that approach.
+    private fun hasApproach(prior: Double, noise: Double): Boolean {
+        val support = beforePrevious ?: return false
+        val before = anchor.point.distanceTo(support)
+        val lastStep = support.distanceTo(previous.point)
+        return before >= prior * 0.3 && lastStep <= prior * 0.75 &&
+            before + lastStep <= prior + noise * 0.25
+    }
+}
+
+internal fun GpsFix.stationary(prior: GpsFix? = null): Boolean {
+    if (speedMps != null && speedAccuracyMps != null && speedAccuracyMps in 0.0..0.8) {
+        return speedMps in 0.0..0.6
+    }
+    // At the start only, infer a standing start from consecutive quiet fixes if
+    // Android supplies no useful speed. Preserve the whole first running stride.
+    if (prior == null) return false
+    val intervalMs = elapsedMs - prior.elapsedMs
+    return intervalMs in 300L..2_500L && point.distanceTo(prior.point) <= 0.6 * intervalMs / 1_000.0
+}
+
+internal fun GpsFix.isJumpFrom(previous: GpsFix): Boolean {
+    // Allow a 14 m/s sprinter plus a bounded allowance for position uncertainty.
+    val seconds = (elapsedMs - previous.elapsedMs) / 1000.0
+    val allowance = ((previous.accuracyM + accuracyM) / 2.0).coerceIn(2.0, 7.0)
+    return previous.point.distanceTo(point) > 14.0 * seconds + allowance
+}
+
+private fun GeoPoint.distanceTo(other: GeoPoint): Double {
+    val lat1 = Math.toRadians(latitude)
+    val lat2 = Math.toRadians(other.latitude)
+    val halfLon = Math.toRadians(other.longitude - longitude) / 2
+    val h = sin((lat2 - lat1) / 2).pow(2) + cos(lat1) * cos(lat2) * sin(halfLon).pow(2)
+    return 2 * 6_371_008.8 * asin(sqrt(h.coerceIn(0.0, 1.0)))
+}
+
+private fun GeoPoint.interpolate(to: GeoPoint, weight: Double): GeoPoint {
+    val delta = (to.longitude - longitude + 540.0) % 360.0 - 180.0
+    return GeoPoint(
+        latitude + (to.latitude - latitude) * weight,
+        (longitude + delta * weight + 540.0) % 360.0 - 180.0,
+    )
+}
