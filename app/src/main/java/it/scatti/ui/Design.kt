@@ -37,7 +37,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -284,13 +285,14 @@ internal fun TrackPanel(
 
 @Composable
 internal fun BrandMark(modifier: Modifier = Modifier, color: Color = Ink) {
-    // The launcher adds its own masking margin. Remove that margin inside the interface.
-    Icon(
-        painter = painterResource(R.drawable.ic_lanes),
-        contentDescription = null,
-        modifier = modifier.graphicsLayer(scaleX = 1.85f, scaleY = 1.85f),
-        tint = color,
-    )
+    val mark = painterResource(R.drawable.ic_lanes)
+    Canvas(modifier) {
+        // Draw at the actual resolution, excluding the margins reserved for launcher masks.
+        val target = size * 1.85f
+        translate((size.width - target.width) / 2, (size.height - target.height) / 2) {
+            with(mark) { draw(size = target, colorFilter = ColorFilter.tint(color)) }
+        }
+    }
 }
 
 private val dateFormat = DateTimeFormatter.ofPattern("d MMMM yyyy · HH:mm", Locale.ITALIAN)

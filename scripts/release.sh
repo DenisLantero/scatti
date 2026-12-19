@@ -28,7 +28,7 @@ name="Scatti-$version.apk"
 signed="build/release/$name"
 "$tools/zipalign" -c -P 16 4 "$unsigned"
 "$tools/apksigner" sign --ks "$SCATTI_KEYSTORE" --ks-key-alias "$SCATTI_ALIAS" \
-    --ks-pass "file:$SCATTI_PASSWORD_FILE" --key-pass "file:$SCATTI_PASSWORD_FILE" \
+    --ks-pass "file:$SCATTI_PASSWORD_FILE" \
     --v4-signing-enabled false --out "$signed" "$unsigned"
 "$tools/apksigner" verify --verbose --print-certs "$signed"
 "$tools/zipalign" -c -P 16 4 "$signed"

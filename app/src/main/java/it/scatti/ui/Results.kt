@@ -39,7 +39,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -147,7 +148,7 @@ internal fun ResultsScreen(
     val best = reliable.minOfOrNull { it.elapsedMs }
     val mean = if (reliable.isEmpty()) null else reliable.map { it.elapsedMs }.average().roundToLong()
 
-    val compact = LocalConfiguration.current.screenHeightDp < 460
+    val compact = LocalWindowInfo.current.containerSize.height < with(LocalDensity.current) { 460.dp.roundToPx() }
     Column(Modifier.fillMaxSize()) {
         TopBar("Riepilogo", onBack) {
             if (compact) {
@@ -206,7 +207,7 @@ internal fun ResultsScreen(
             }
             item {
                 Text(
-                    "Il testo da condividere include i tempi senza le coordinate.",
+                    "Le tracce restano sul telefono. OpenStreetMap riceve la zona visualizzata. Il testo condiviso include i tempi senza coordinate.",
                     Modifier.padding(top = 15.dp, bottom = 10.dp),
                     fontSize = 14.sp, lineHeight = 19.sp, color = Muted,
                 )
