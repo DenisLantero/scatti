@@ -37,6 +37,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -45,6 +47,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import it.scatti.R
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -281,20 +284,13 @@ internal fun TrackPanel(
 
 @Composable
 internal fun BrandMark(modifier: Modifier = Modifier, color: Color = Ink) {
-    Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        repeat(3) { i ->
-            val start = i * 0.25f * w
-            drawLine(
-                color = color,
-                start = Offset(start + w * 0.09f, h * 0.81f),
-                end = Offset(start + w * 0.41f, h * 0.19f),
-                strokeWidth = w * 0.17f,
-                cap = StrokeCap.Butt,
-            )
-        }
-    }
+    // The launcher adds its own masking margin. Remove that margin inside the interface.
+    Icon(
+        painter = painterResource(R.drawable.ic_lanes),
+        contentDescription = null,
+        modifier = modifier.graphicsLayer(scaleX = 1.85f, scaleY = 1.85f),
+        tint = color,
+    )
 }
 
 private val dateFormat = DateTimeFormatter.ofPattern("d MMMM yyyy · HH:mm", Locale.ITALIAN)

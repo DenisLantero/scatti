@@ -19,7 +19,8 @@ fun formatTime(elapsedMs: Long): String {
 fun WorkoutRecord.exportText(zone: ZoneId = ZoneId.systemDefault()): String = buildString {
     val date = Instant.ofEpochMilli(startedAtMs).atZone(zone)
     append("Scatti · ").append(date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm", Locale.ITALY)))
-    append("\n${config.repetitions} × ${config.distanceM} m · Recupero ${config.recoverySec} s")
+    append("\n${config.repetitions} × ${config.distanceM} m")
+    if (config.repetitions > 1) append(" · Recupero ${config.recoverySec} s")
     if (!complete) append("\nSerie parziale · ${results.size} di ${config.repetitions}")
     for (result in results) {
         append("\n${result.number}. ${formatTime(result.elapsedMs)}")

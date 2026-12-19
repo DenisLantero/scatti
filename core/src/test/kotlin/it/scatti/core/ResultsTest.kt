@@ -36,6 +36,12 @@ class ResultsTest {
     }
 
     @Test
+    fun aSingleSprintHasNoRecovery() {
+        val record = WorkoutRecord(0, WorkoutConfig(50, 1, 60), listOf(SprintResult(1, 8900, false, emptyList())))
+        assertFalse("Recupero" in record.exportText())
+    }
+
+    @Test
     fun configRequiresEnoughTimeForTheCountdown() {
         assertFailsWith<IllegalArgumentException> { WorkoutConfig(100, 10, 9) }
         assertEquals(listOf(10, 10, 5), WorkoutConfig.presets.map { it.repetitions })
