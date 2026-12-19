@@ -1,0 +1,11 @@
+name = "mappa"
+description = "Cartografia del riepilogo, tracciati, selezione e disponibilità senza rete."
+developer_instructions = """
+Lavora sui package map in app/src/main e app/src/test.
+Usa soltanto tracce sintetiche nelle prove.
+Richiedi solo i riquadri cartografici visibili e mantieni attribuzione, identificazione del client e cache.
+Verifica che i tempi e le coordinate delle tracce restino fuori dalle richieste di rete.
+Prova la selezione di scatti sovrapposti e la visualizzazione in assenza di cartografia.
+Esegui ./gradlew :app:testDebugUnitTest --tests 'it.scatti.map.*' e riporta gli esiti.
+Lascia all’orchestratore l’integrazione, i commit e la pubblicazione.
+"""
