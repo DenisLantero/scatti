@@ -26,13 +26,18 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import it.scatti.core.Phase
 import it.scatti.core.WorkoutConfig
 import it.scatti.core.WorkoutRecord
 import it.scatti.core.exportText
 import it.scatti.service.CueAudio
+import it.scatti.service.GpsReceiver
+import it.scatti.service.MapLocation
 import it.scatti.service.SessionNotification
 import it.scatti.service.TrainingService
 import it.scatti.service.audioWarning
@@ -52,6 +57,10 @@ class MainActivity : ComponentActivity(), AppActions {
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = refreshAudio()
     }
 
+    private var previewPermissionRevision by mutableIntStateOf(0)
+    private val mapPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        previewPermissionRevision++
+    }
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         preflight()
     }
@@ -68,6 +77,22 @@ class MainActivity : ComponentActivity(), AppActions {
         volumeControlStream = AudioManager.STREAM_MUSIC
         setContent {
             val state by store.state.collectAsStateWithLifecycle()
+            if (state.preview != null && !state.example) {
+                LifecycleResumeEffect(previewPermissionRevision) {
+                    val receiver = GpsReceiver(this@MainActivity, report = { status ->
+                        if (store.state.value.preview != null) store.gps(status)
+                    })
+                    receiver.start()
+                    onPauseOrDispose { receiver.close() }
+                }
+            }
+            if (state.mapEnabled && !state.example && (state.preview != null || state.session?.phase == Phase.SEEKING)) {
+                LifecycleResumeEffect(previewPermissionRevision) {
+                    val hints = MapLocation(this@MainActivity, store::areaHint)
+                    hints.start()
+                    onPauseOrDispose { hints.close() }
+                }
+            }
             ScattiApp(state, this)
             dialog?.let { notice ->
                 MaterialTheme(colorScheme = ScattiColors) { PreflightDialog(notice) }
@@ -124,6 +149,23 @@ class MainActivity : ComponentActivity(), AppActions {
     }
 
     private fun granted(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+    override fun openMap(config: WorkoutConfig) {
+        if (store.state.value.session != null) return
+        store.openMap(config)
+        if (!granted(Manifest.permission.ACCESS_FINE_LOCATION)) {
+            mapPermissions.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
+        }
+    }
+
+    override fun closeMap() = store.closeMap()
+    override fun showExample(enabled: Boolean) = store.showExample(enabled)
+    override fun setBearing(degrees: Double?) = store.setBearing(degrees)
+    override fun showLiveMap(enabled: Boolean) = store.showLiveMap(enabled)
+
+    override fun locationSettings() {
+        openSettings(if (granted(Manifest.permission.ACCESS_FINE_LOCATION)) StartDialog.GPS else StartDialog.PERMISSION)
+    }
 
     override fun start(config: WorkoutConfig) {
         if (store.state.value.session != null) return

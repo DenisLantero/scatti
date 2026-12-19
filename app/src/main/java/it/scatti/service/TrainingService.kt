@@ -1,16 +1,9 @@
 package it.scatti.service
 
-import android.Manifest
-import android.annotation.SuppressLint
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
-import android.location.Location
-import android.location.LocationListener
-import android.location.LocationManager
-import android.os.Bundle
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -19,8 +12,6 @@ import android.os.SystemClock
 import androidx.core.app.ServiceCompat
 import it.scatti.ScattiApplication
 import it.scatti.core.Cue
-import it.scatti.core.GeoPoint
-import it.scatti.core.GpsFix
 import it.scatti.core.Phase
 import it.scatti.core.SessionEngine
 import it.scatti.core.SessionState
@@ -28,10 +19,10 @@ import it.scatti.core.SessionUpdate
 import it.scatti.core.WorkoutConfig
 import it.scatti.core.WorkoutRecord
 
-class TrainingService : Service(), LocationListener {
+class TrainingService : Service() {
     private val store get() = (application as ScattiApplication).store
     private val handler = Handler(Looper.getMainLooper())
-    private val locations by lazy { getSystemService(LocationManager::class.java) }
+    private var receiver: GpsReceiver? = null
     private val notification by lazy { SessionNotification(this) }
     private val wakeLock by lazy {
         getSystemService(PowerManager::class.java)
@@ -53,7 +44,8 @@ class TrainingService : Service(), LocationListener {
             val active = engine ?: return
             if (now >= renewAt) holdCpu(now)
             val waiting = store.state.value.session?.phase == Phase.SEEKING
-            if (waiting && now - seekingSince >= 90_000L) {
+            if (waiting && now - seekingSince >= ACQUISITION_SECONDS * 1000L) {
+                store.gps(store.state.value.gps.copy(timedOut = true, waitedSec = ACQUISITION_SECONDS))
                 handle(active.gpsLost(now))
             } else {
                 handle(active.tick(now))
@@ -116,26 +108,22 @@ class TrainingService : Service(), LocationListener {
         renewAt = now + 25 * 60_000L
     }
 
-    @SuppressLint("MissingPermission")
     private fun startTracking() {
         val active = engine ?: return
         if (tracking) return
         seekingSince = SystemClock.elapsedRealtime()
-        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED ||
-            !locations.isProviderEnabled(LocationManager.GPS_PROVIDER)
-        ) {
-            handle(active.gpsLost(seekingSince))
-            return
-        }
-        try {
-            locations.requestLocationUpdates(LocationManager.GPS_PROVIDER, 0L, 0f, this, Looper.getMainLooper())
-            tracking = true
+        tracking = true
+        val gps = GpsReceiver(
+            context = this,
+            report = store::gps,
+            onFix = { fix, now -> handle(active.onFix(fix, now)) },
+            onFailure = { handle(active.gpsLost(SystemClock.elapsedRealtime())) },
+        )
+        receiver = gps
+        gps.start()
+        if (tracking) {
             holdCpu(seekingSince)
             handler.post(heartbeat)
-        } catch (_: SecurityException) {
-            handle(active.gpsLost(seekingSince))
-        } catch (_: IllegalArgumentException) {
-            handle(active.gpsLost(seekingSince))
         }
     }
 
@@ -143,37 +131,10 @@ class TrainingService : Service(), LocationListener {
         if (!tracking) return
         tracking = false
         handler.removeCallbacks(heartbeat)
-        try {
-            locations.removeUpdates(this)
-        } catch (_: SecurityException) {
-            // Access was revoked while the session was active.
-        }
+        receiver?.close()
+        receiver = null
         if (wakeLock.isHeld) wakeLock.release()
     }
-
-    override fun onLocationChanged(location: Location) {
-        val active = engine ?: return
-        if (!tracking || location.provider != LocationManager.GPS_PROVIDER) return
-        val fix = GpsFix(
-            point = GeoPoint(location.latitude, location.longitude),
-            elapsedMs = location.elapsedRealtimeNanos / 1_000_000L,
-            accuracyM = if (location.hasAccuracy()) location.accuracy.toDouble() else Double.POSITIVE_INFINITY,
-            speedMps = if (location.hasSpeed()) location.speed.toDouble() else null,
-            speedAccuracyMps = if (location.hasSpeedAccuracy()) location.speedAccuracyMetersPerSecond.toDouble() else null,
-        )
-        handle(active.onFix(fix, SystemClock.elapsedRealtime()))
-    }
-
-    override fun onProviderDisabled(provider: String) {
-        if (tracking && provider == LocationManager.GPS_PROVIDER) {
-            engine?.let { handle(it.gpsLost(SystemClock.elapsedRealtime())) }
-        }
-    }
-
-    override fun onProviderEnabled(provider: String) = Unit
-
-    @Deprecated("Needed for Android 8 and 9")
-    override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
 
     private fun handle(update: SessionUpdate) {
         update.cues.forEach { sound?.play(it) }
@@ -182,7 +143,7 @@ class TrainingService : Service(), LocationListener {
         if (done || state.phase == Phase.PAUSED) stopTracking()
         if (!done) {
             store.publish(state)
-            notification.update(state)
+            notification.update(state, store.state.value.gps)
         }
         if (state.results.isNotEmpty() && (state.results.size > savedCount || done)) {
             store.save(WorkoutRecord(startedAt, state.config, state.results), done)

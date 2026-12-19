@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -75,6 +76,7 @@ internal fun TrainingScreen(
     onEdit: () -> Unit,
     onHistory: () -> Unit,
     onPlay: () -> Unit,
+    onMap: () -> Unit,
     onStart: () -> Unit,
 ) {
     var showLegend by rememberSaveable { mutableStateOf(false) }
@@ -144,8 +146,13 @@ internal fun TrainingScreen(
             }
         }
         WorkoutBanner(config)
+        MapAction(
+            title = "Mappa dello scatto",
+            note = "Direzione e arrivo su OpenStreetMap",
+            onClick = onMap,
+        )
         FlowRow(
-            modifier = Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             SectionTitle("Programma", Modifier.align(Alignment.CenterVertically))
@@ -359,7 +366,7 @@ private fun NumberField(
         isError = !value.inRange(range),
         supportingText = { Text("Da ${range.first} a ${range.last} $unit".trim()) },
         modifier = Modifier.fillMaxWidth(),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(15.dp),
+        shape = RoundedCornerShape(15.dp),
         keyboardOptions = KeyboardOptions(
             keyboardType = KeyboardType.Number,
             imeAction = if (submit != null) ImeAction.Done else ImeAction.Next,

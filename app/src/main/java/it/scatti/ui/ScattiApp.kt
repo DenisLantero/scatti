@@ -57,10 +57,14 @@ fun ScattiApp(state: AppState, actions: AppActions) {
     }
 
     val goBack = {
-        if (resultId != null) resultId = null else page = Page.Training
+        when {
+            state.preview != null -> actions.closeMap()
+            resultId != null -> resultId = null
+            else -> page = Page.Training
+        }
     }
     BackHandler(
-        enabled = session == null && (resultId != null || page != Page.Training),
+        enabled = session == null && (state.preview != null || resultId != null || page != Page.Training),
         onBack = goBack,
     )
 
@@ -72,7 +76,8 @@ fun ScattiApp(state: AppState, actions: AppActions) {
             ) {
                 Box(Modifier.widthIn(max = 620.dp).fillMaxSize()) {
                     when {
-                        session != null -> SessionScreen(session, actions)
+                        session != null -> SessionScreen(state, actions)
+                        state.preview != null -> PreviewScreen(state, actions)
                         record != null -> ResultsScreen(
                             record = record,
                             onBack = goBack,
@@ -103,6 +108,7 @@ fun ScattiApp(state: AppState, actions: AppActions) {
                             onEdit = { page = Page.Customize },
                             onHistory = { page = Page.History },
                             onPlay = actions::testSound,
+                            onMap = { actions.openMap(selectedConfig) },
                             onStart = { actions.start(selectedConfig) },
                         )
                     }

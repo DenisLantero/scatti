@@ -52,6 +52,8 @@ data class SessionState(
     val sprintElapsedMs: Long = 0L,
     val results: List<SprintResult> = emptyList(),
     val pausedForGps: Boolean = false,
+    val livePath: List<GeoPoint> = emptyList(),
+    val lastFix: GpsFix? = null,
 )
 
 data class SessionUpdate(val state: SessionState, val cues: List<Cue> = emptyList())

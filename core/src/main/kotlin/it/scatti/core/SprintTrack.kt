@@ -18,7 +18,10 @@ internal class SprintTrack(
     private var moving = false
     private val speed = SpeedEstimate()
     private var positionM = 0.0
-    private val path = mutableListOf<GeoPoint>()
+    // Replace the snapshot only on a real position change. Older UI states keep
+    // their original trace, and the clock can reuse the same list between fixes.
+    var livePath: List<GeoPoint> = listOf(origin.point)
+        private set
     var distanceM = 0.0
         private set
 
@@ -29,19 +32,15 @@ internal class SprintTrack(
             stillAtStart = fix.stationary(previous)
             previous = fix
             anchor = fix
+            livePath = listOf(fix.point)
             return null
         }
-        if (path.isEmpty()) {
-            if (previous.elapsedMs < startMs) {
-                val weight = if (stillAtStart) 0.0 else {
-                    (startMs - previous.elapsedMs).toDouble() / (fix.elapsedMs - previous.elapsedMs)
-                }
-                previous = previous.copy(
-                    point = previous.point.interpolate(fix.point, weight), elapsedMs = startMs,
-                )
-                anchor = previous
-            }
-            path += previous.point
+        if (previous.elapsedMs < startMs) {
+            val weight = (startMs - previous.elapsedMs).toDouble() / (fix.elapsedMs - previous.elapsedMs)
+            val point = if (stillAtStart) previous.point else previous.point.interpolate(fix.point, weight)
+            previous = previous.copy(point = point, elapsedMs = startMs)
+            anchor = previous
+            if (point != livePath.first()) livePath = listOf(point)
         }
 
         val previousPosition = positionM
@@ -52,9 +51,9 @@ internal class SprintTrack(
             val weight = ((targetM - distanceM) / (nextDistance - distanceM)).coerceIn(0.0, 1.0)
             val crossing = previous.elapsedMs + ((fix.elapsedMs - previous.elapsedMs) * weight).roundToLong()
             val end = previous.point.interpolate(fix.point, weight)
-            return SprintResult(number, crossing - startMs, weakGps, path + end)
+            return SprintResult(number, crossing - startMs, weakGps, livePath + end)
         }
-        if (nextDistance > distanceM && path.last().distanceTo(fix.point) >= 1.0) path += fix.point
+        if (nextDistance > distanceM && livePath.last().distanceTo(fix.point) >= 1.0) livePath += fix.point
         distanceM = nextDistance
         approachStart = beforePrevious
         beforePrevious = previous.point
@@ -144,7 +143,7 @@ internal fun GpsFix.isJumpFrom(previous: GpsFix): Boolean {
     return previous.point.distanceTo(point) > 14.0 * seconds + allowance
 }
 
-private fun GeoPoint.distanceTo(other: GeoPoint): Double {
+internal fun GeoPoint.distanceTo(other: GeoPoint): Double {
     val lat1 = Math.toRadians(latitude)
     val lat2 = Math.toRadians(other.latitude)
     val halfLon = Math.toRadians(other.longitude - longitude) / 2

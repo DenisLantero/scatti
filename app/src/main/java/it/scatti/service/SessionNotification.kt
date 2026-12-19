@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
+import it.scatti.GpsStatus
 import it.scatti.MainActivity
 import it.scatti.R
 import it.scatti.core.Phase
@@ -30,7 +31,7 @@ internal class SessionNotification(private val context: Context) {
 
     private var lastText = ""
 
-    fun build(state: SessionState): Notification {
+    fun build(state: SessionState, gps: GpsStatus = GpsStatus()): Notification {
         val paused = state.phase == Phase.PAUSED
         val open = PendingIntent.getActivity(
             context, 1, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), actions,
@@ -39,7 +40,7 @@ internal class SessionNotification(private val context: Context) {
         val control = PendingIntent.getService(
             context, 2, Intent(context, TrainingService::class.java).setAction(action), actions,
         )
-        lastText = label(state)
+        lastText = label(state, gps)
         return NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("Scatto ${state.currentRep} di ${state.config.repetitions} · ${state.config.distanceM} m")
@@ -55,17 +56,21 @@ internal class SessionNotification(private val context: Context) {
             .build()
     }
 
-    private fun label(state: SessionState): String = when (state.phase) {
-        Phase.SEEKING -> "In attesa del GPS"
+    private fun label(state: SessionState, gps: GpsStatus): String = when (state.phase) {
+        Phase.SEEKING -> "In attesa del GPS · ${gps.waitedSec} s"
         Phase.COUNTDOWN -> "Via tra ${state.secondsLeft} s"
         Phase.SPRINT -> "In corsa · ${state.sprintElapsedMs / 1000} s"
         Phase.RECOVERY -> "Recupero · ${state.secondsLeft} s"
-        Phase.PAUSED -> if (state.pausedForGps) "GPS perso · Scatto da ripetere" else "Serie in pausa"
+        Phase.PAUSED -> when {
+            gps.timedOut -> "GPS non acquisito · Riprova all’aperto"
+            state.pausedForGps -> "GPS perso · Scatto da ripetere"
+            else -> "Serie in pausa"
+        }
         Phase.FINISHED -> "Serie terminata"
     }
 
-    fun update(state: SessionState) {
-        if (label(state) != lastText && manager.areNotificationsEnabled()) manager.notify(ID, build(state))
+    fun update(state: SessionState, gps: GpsStatus) {
+        if (label(state, gps) != lastText && manager.areNotificationsEnabled()) manager.notify(ID, build(state, gps))
     }
 
     companion object {

@@ -1,5 +1,7 @@
 package it.scatti.ui
 
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -7,6 +9,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -18,9 +21,12 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import it.scatti.AppActions
 import it.scatti.AppState
+import it.scatti.GpsStatus
+import it.scatti.LocationIssue
 import it.scatti.core.Phase
 import it.scatti.core.SessionState
 import it.scatti.core.Signal
@@ -54,6 +60,128 @@ class ScattiAppTest {
             assertEquals(1, fake.previews)
             assertEquals(WorkoutConfig(400, 5, 60), fake.requestedConfig)
         }
+    }
+
+    @Test
+    fun mapUsesSelectedDistanceWithoutStartingAndBackReturnsToTraining() {
+        lateinit var back: OnBackPressedDispatcher
+        compose.setContent {
+            back = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
+            ScattiApp(fake.model, fake)
+        }
+        compose.onNodeWithText("Settimana 2").performScrollTo().performClick()
+        compose.onNodeWithText("Mappa dello scatto").performScrollTo().performClick()
+        compose.onNodeWithText("Storico").assertDoesNotExist()
+        compose.onNodeWithText("Mappa dello scatto").assertExists()
+        compose.runOnIdle {
+            assertEquals(WorkoutConfig(200, 10, 60), fake.model.preview)
+            assertNull(fake.requestedConfig)
+            back.onBackPressed()
+        }
+        compose.onNodeWithText("Settimana 2").assertIsSelected()
+        compose.runOnIdle {
+            assertNull(fake.model.preview)
+            assertNull(fake.requestedConfig)
+            assertEquals(emptyList<WorkoutRecord>(), fake.model.history)
+        }
+    }
+
+    @Test
+    fun previewTapSelectsHeadingOnlyAndDoesNotStartTheClock() {
+        val config = WorkoutConfig.presets.last()
+        fake.model = AppState(preview = config, mapEnabled = true)
+        compose.setContent { ScattiApp(fake.model, fake) }
+        compose.onNodeWithContentDescription("Raggio di 400 metri", substring = true)
+            .performScrollTo().performTouchInput { click(percentOffset(0.82f, 0.5f)) }
+        compose.onNodeWithText("Arrivo stimato a 400 m").assertExists()
+        compose.runOnIdle {
+            assertEquals(90.0, checkNotNull(fake.model.bearing), 1.0)
+            assertNull(fake.requestedConfig)
+        }
+        compose.onNodeWithText("Inverti").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(270.0, checkNotNull(fake.model.bearing), 1.0) }
+        compose.onNodeWithText("Prova senza GPS").performScrollTo().performClick()
+        compose.onNodeWithText("Mancano 400 m").assertExists()
+        compose.onNodeWithText("Avvia serie").assertDoesNotExist()
+        compose.onNodeWithText("Torna all’anteprima").performClick()
+        compose.runOnIdle {
+            assertEquals(270.0, checkNotNull(fake.model.bearing), 1.0)
+            assertEquals(emptyList<WorkoutRecord>(), fake.model.history)
+            assertNull(fake.requestedConfig)
+        }
+        compose.onNodeWithText("Avvia serie").performClick()
+        compose.runOnIdle { assertEquals(config, fake.requestedConfig) }
+    }
+
+    @Test
+    fun noUsableFixShowsElapsedSearchAndSatelliteStatus() {
+        fake.model = AppState(
+            session = SessionState(config = WorkoutConfig.presets.first()),
+            gps = GpsStatus(waitedSec = 12, visibleSatellites = 9, usedSatellites = 0),
+        )
+        compose.setContent { ScattiApp(fake.model, fake) }
+        compose.onNodeWithText("12 / 45 s").assertExists()
+        compose.onNodeWithText("Satelliti usati 0 su 9").assertExists()
+        compose.onNodeWithText("Esci all’aperto", substring = true).assertExists()
+        compose.runOnIdle { fake.model = fake.model.copy(gps = GpsStatus(accuracyM = 37.1)) }
+        compose.onNodeWithText("Precisione ±38 m").assertExists()
+        compose.onNodeWithText("Serve una precisione entro 20 m", substring = true).assertExists()
+    }
+
+    @Test
+    fun canShowMapBeforeFirstFixReverseBeforeRunningAndCloseDuringSprint() {
+        val session = SessionState(config = WorkoutConfig.presets.first())
+        fake.model = AppState(session = session, gps = GpsStatus(waitedSec = 9))
+        compose.setContent { ScattiApp(fake.model, fake) }
+        compose.onNodeWithText("Ricerca GPS", substring = true, ignoreCase = true).assertExists()
+        compose.onNodeWithText("OpenStreetMap riceve la zona richiesta.").assertExists()
+        compose.onNodeWithText("Mostra mappa").performScrollTo().performClick()
+        compose.onNodeWithText("Tocca la direzione").assertExists()
+        compose.runOnIdle {
+            fake.model = fake.model.copy(
+                session = session.copy(phase = Phase.COUNTDOWN, secondsLeft = 8),
+                bearing = 230.0,
+            )
+        }
+        compose.onNodeWithText("Arrivo stimato").assertExists()
+        compose.onNodeWithText("Inverti").performScrollTo().performClick()
+        compose.runOnIdle {
+            assertEquals(50.0, fake.model.bearing)
+            fake.model = fake.model.copy(
+                session = session.copy(phase = Phase.SPRINT, distanceM = 99.3),
+            )
+        }
+        compose.onNodeWithText("Manca 1 m").assertExists()
+        compose.onNodeWithText("Inverti").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Nascondi mappa").performScrollTo().performClick()
+        compose.onNodeWithText("Mostra mappa").assertExists()
+        compose.runOnIdle {
+            assertEquals(false, fake.model.mapEnabled)
+            assertEquals(Phase.SPRINT, fake.model.session?.phase)
+        }
+    }
+
+    @Test
+    fun timeoutAndDisabledGpsAreDistinctFromLosingSignalDuringASprint() {
+        fake.model = AppState(
+            session = SessionState(
+                config = WorkoutConfig.presets.first(), phase = Phase.PAUSED,
+                signal = Signal.LOST, pausedForGps = true,
+            ),
+            mapEnabled = true,
+            gps = GpsStatus(waitedSec = 45, timedOut = true),
+        )
+        compose.setContent { ScattiApp(fake.model, fake) }
+        compose.onNodeWithText("GPS non pronto").assertIsDisplayed()
+        compose.onNodeWithText("Dopo 45 s", substring = true).assertExists()
+        compose.onNodeWithText("GPS perso").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Nascondi mappa").assertDoesNotExist()
+        compose.onNodeWithText("Riprendi").assertIsDisplayed()
+        compose.runOnIdle { fake.model = fake.model.copy(gps = GpsStatus(issue = LocationIssue.DISABLED)) }
+        compose.onNodeWithText("GPS disattivato").assertExists()
+        compose.onNodeWithText("Impostazioni posizione").performScrollTo().performClick()
+        compose.onNodeWithText("Riprendi").performClick()
+        compose.runOnIdle { assertEquals(listOf("settings", "resume"), fake.calls) }
     }
 
     @Test
@@ -95,6 +223,7 @@ class ScattiAppTest {
             )
         }
         compose.onNodeWithText("55 m su 100 m").assertExists()
+        compose.onNodeWithText("Mancano 45 m").assertExists()
         compose.onNodeWithText("8,1 s").assertExists()
         compose.runOnIdle {
             fake.model = AppState(
@@ -178,6 +307,12 @@ class ScattiAppTest {
         var shared: WorkoutRecord? = null
         val calls = mutableListOf<String>()
 
+        override fun openMap(config: WorkoutConfig) { model = model.copy(preview = config, mapEnabled = true) }
+        override fun showExample(enabled: Boolean) { model = model.copy(example = enabled) }
+        override fun closeMap() { model = model.copy(preview = null, mapEnabled = false) }
+        override fun showLiveMap(enabled: Boolean) { model = model.copy(mapEnabled = enabled) }
+        override fun setBearing(degrees: Double?) { model = model.copy(bearing = degrees) }
+        override fun locationSettings() { calls += "settings" }
         override fun start(config: WorkoutConfig) { requestedConfig = config }
         override fun testSound() { previews++ }
         override fun pause() { calls += "pause" }

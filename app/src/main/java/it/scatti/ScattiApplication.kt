@@ -54,22 +54,66 @@ class TrainingStore(context: Context) {
         WorkoutConfig.presets.first()
     }
 
+    fun openMap(config: WorkoutConfig) = mutable.update { old ->
+        if (old.session != null) old else old.copy(
+            preview = config, mapEnabled = true, gps = GpsStatus(), bearing = null, areaHint = null,
+        )
+    }
+
+    fun showExample(enabled: Boolean) = mutable.update { old ->
+        if (old.preview == null) old else old.copy(
+            example = enabled, gps = GpsStatus(), areaHint = null,
+        )
+    }
+
+    fun closeMap() = mutable.update { old ->
+        if (old.preview == null) old else old.withoutMap()
+    }
+
+    fun showLiveMap(enabled: Boolean) = mutable.update { old ->
+        if (old.session == null) old else old.copy(
+            mapEnabled = enabled, areaHint = old.areaHint.takeIf { enabled },
+        )
+    }
+
+    fun setBearing(degrees: Double?) = mutable.update { old ->
+        if (!old.mapEnabled || degrees?.isFinite() == false) old
+        else old.copy(bearing = degrees?.let { ((it % 360.0) + 360.0) % 360.0 })
+    }
+
+    fun gps(status: GpsStatus) = mutable.update { old ->
+        if (old.preview == null && old.session == null) old else old.copy(gps = status)
+    }
+
+    fun areaHint(hint: AreaHint?) = mutable.update { old ->
+        if (old.mapEnabled) old.copy(areaHint = hint) else old
+    }
+
+    private fun AppState.withoutMap() = copy(
+        preview = null, example = false, mapEnabled = false, bearing = null, gps = GpsStatus(), areaHint = null,
+    )
+
     fun start(config: WorkoutConfig) {
         preferences.edit {
             putInt("metri", config.distanceM)
             putInt("numero", config.repetitions)
             putInt("recupero", config.recoverySec)
         }
-        mutable.update { it.copy(initialConfig = config, session = SessionState(config), openResultId = null, error = null) }
+        mutable.update { old ->
+            old.copy(
+                initialConfig = config, session = SessionState(config), openResultId = null, error = null,
+                preview = null, example = false, gps = GpsStatus(),
+            )
+        }
     }
 
     fun publish(session: SessionState?) {
-        mutable.update { it.copy(session = session) }
+        mutable.update { if (session == null) it.withoutMap().copy(session = null) else it.copy(session = session) }
     }
 
     fun save(record: WorkoutRecord, finished: Boolean) {
         mutable.update { old ->
-            old.copy(
+            (if (finished) old.withoutMap() else old).copy(
                 session = if (finished) null else old.session,
                 history = listOf(record) + old.history.filterNot { it.startedAtMs == record.startedAtMs },
                 openResultId = if (finished) record.startedAtMs else old.openResultId,

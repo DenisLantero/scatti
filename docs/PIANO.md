@@ -1,4 +1,4 @@
-# Piano della prima versione
+# Piano di Scatti
 
 ## Obiettivo
 
@@ -22,7 +22,10 @@ La preparazione, la corsa lenta e lo stretching restano fuori dalla serie.
 | Evento | Comportamento verificabile |
 | --- | --- |
 | Prima del via | L’app offre la prova dei bip e avvisa se rileva volume nullo o cuffie. |
-| Avvio | L’app cerca una posizione precisa prima del conto alla rovescia di 10 s. |
+| Anteprima | Un tocco sceglie la direzione della corsa. La bandiera appare alla distanza impostata. |
+| Prova senza GPS | La simulazione mostra lo scatto e i metri mancanti senza avviare il cronometro o salvare risultati. |
+| Avvio | L’app cerca una posizione GPS prima del conto alla rovescia di 10 s. Mostra tempo di ricerca, precisione e satelliti disponibili. |
+| Segnale insufficiente | Dopo 45 s, la serie si mette in pausa in attesa di **Riprendi**. |
 | Via | Un bip distinto avvia insieme il cronometro e la misura della distanza. |
 | Scatto | L’app stima la distanza percorsa, comprese le curve. Esclude i movimenti durante il recupero. |
 | Arrivo | Un bip indica la distanza raggiunta. L’app salva tempo, traccia e qualità della misura. |
@@ -34,7 +37,7 @@ La preparazione, la corsa lenta e lo stretching restano fuori dalla serie.
 | GPS debole | L’app segnala il tempo incerto e lo esclude dalla media e dal migliore. |
 | GPS perso | L’app emette un avviso diverso dall’arrivo, sospende la serie e attende la ripresa manuale. |
 
-La prima versione usa il GPS e il tempo trascorso dal via.
+Scatti usa il GPS e il tempo trascorso dal via.
 Il movimento del telefono in tasca non anticipa il via.
 Il segnale di arrivo segue la prima misura che conferma il passaggio.
 Il tempo salvato può anticipare il bip grazie alla stima del passaggio tra due misure.
@@ -45,7 +48,9 @@ La [documentazione di Android](https://developer.android.com/reference/android/l
 - La serie e il salvataggio funzionano senza connessione.
 - Lo storico conserva data, configurazione, tempi e tracce dei soli scatti conclusi sul telefono.
 - La selezione di un tempo evidenzia lo scatto corrispondente sulla mappa.
-- Solo il riepilogo richiede la cartografia in rete. Il fornitore riceve la zona richiesta.
+- L’anteprima, la mappa facoltativa della serie e il riepilogo usano gli sfondi di OpenStreetMap.
+- Il fornitore riceve la zona visualizzata. A schermo spento la mappa sospende le richieste.
+- La linea tratteggiata e la bandiera proiettano i metri mancanti nella direzione di corsa.
 - Senza rete restano visibili i tempi e le linee dei percorsi.
 - La condivisione manuale genera testo con i tempi e gli avvisi di qualità, senza coordinate.
 - La cancellazione di una serie rimuove i risultati e le relative tracce dal dispositivo.

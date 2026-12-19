@@ -76,3 +76,16 @@ I [contratti Kotlin](CONTRATTI.md) indicano quali file e comportamenti condivido
 
 Le prove usano posizioni simulate. I test audio verificano i campioni generati.
 La [prova all’aperto](MISURA.md#verifica-allaperto) serve a misurare lo scarto del GPS e a verificare il volume in tasca.
+
+## Prove della versione 1.1.0
+
+- Su Android 15, una posizione di rete con raggio di 5 m ha centrato l’anteprima. La serie è rimasta in attesa del GPS.
+- Dopo 45 secondi, l’app ha chiesto la ripresa manuale. Un nuovo segnale valido ha avviato il conto alla rovescia di 10 s.
+- Su Android 16, posizioni GPS coerenti con raggio di 13 m hanno avviato la serie. Il tempo è rimasto contrassegnato come incerto.
+- Su Android 8, il conto alla rovescia è partito con misure coerenti da 20 m. La simulazione ha funzionato anche negando la posizione.
+- Una traccia simulata con curva a 90° ha completato i 100 m senza rete. Lo schermo era spento all’arrivo.
+- I test Compose verificano tocco sulla mappa, inversione, passaggio dalla prova alla serie e messaggi GPS.
+- Le prove includono schermi da 320 × 570 dp e 570 × 320 dp, con caratteri al 165%.
+
+Per riprodurre le condizioni usare un emulatore dedicato e coordinate fittizie.
+Verificare il [comportamento sul campo](MISURA.md#verifica-allaperto) con il telefono destinato alla corsa.

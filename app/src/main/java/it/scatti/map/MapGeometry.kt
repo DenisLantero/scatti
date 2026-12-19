@@ -60,7 +60,8 @@ internal data class Camera(
     }
 
     /** Return only tiles intersecting the visible part of this map. */
-    fun tiles(visible: VisibleArea): List<Tile> {
+    fun tiles(visible: VisibleArea, enabled: Boolean = true): List<Tile> {
+        if (!enabled) return emptyList()
         val left = visible.left.coerceAtLeast(0.0)
         val top = visible.top.coerceAtLeast(0.0)
         val right = visible.right.coerceAtMost(width.toDouble())
