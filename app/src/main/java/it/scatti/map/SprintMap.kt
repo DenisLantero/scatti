@@ -18,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -43,8 +44,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import it.scatti.core.SprintResult
 import it.scatti.core.formatTime
-
-private val trackColors = listOf(Color(0xFF006758), Color(0xFF2756AC), Color(0xFFAD411F), Color(0xFF7F3DA8))
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun SprintMap(
@@ -54,6 +55,9 @@ fun SprintMap(
     modifier: Modifier = Modifier,
 ) {
     val tracks = remember(results) { projectTracks(results) }
+    val styles by produceState(emptyMap<Int, TrackStyle>(), tracks) {
+        value = withContext(Dispatchers.Default) { overviewStyles(tracks) }
+    }
     val density = LocalDensity.current.density.toDouble()
     MapSurface(modifier) { size, area ->
         if (tracks.isEmpty()) {
@@ -65,10 +69,16 @@ fun SprintMap(
         }
         val fit = remember(focus, size, density) { Camera.fit(focus, size.width, size.height, density) }
         var camera by remember(fit, selectedNumber) { mutableStateOf(fit) }
-        val lines = remember(camera, tracks, selectedNumber) {
-            tracks.sortedBy { it.number == selectedNumber }.map { camera.trace(it) }
-        }
         val selected = results.find { it.number == selectedNumber } ?: results.singleOrNull()
+        val visibleTracks = remember(tracks, styles, camera.worldPx, density, selected) {
+            if (selected == null) tracks.map { it.inOverview(camera, styles[it.number]) } else tracks
+        }
+        val tapTargets by rememberUpdatedState(visibleTracks)
+        val lines = remember(camera, visibleTracks, styles, selected) {
+            visibleTracks.sortedBy { it.number == selected?.number }.map {
+                camera.trace(it, styles[it.number], selected?.number)
+            }
+        }
         val onPick by rememberUpdatedState(onSelect)
         val label = selected?.let {
             val quality = if (it.weakGps) " · GPS debole" else ""
@@ -81,7 +91,7 @@ fun SprintMap(
                     .semantics { contentDescription = "Mappa degli scatti. Tocca una traccia per selezionarla." }
                     .pointerInput(fit, selectedNumber, tracks) {
                         detectTapGestures(
-                            onTap = { tap -> camera.pick(tracks, tap.point(), selectedNumber)?.let(onPick) },
+                            onTap = { tap -> camera.pick(tapTargets, tap.point(), selectedNumber)?.let(onPick) },
                             onDoubleTap = { tap ->
                                 camera = camera.transform(tap.point(), Point(0.0, 0.0), 2.0, fit.worldPx)
                             },
@@ -110,6 +120,12 @@ fun SprintMap(
                     },
             ) {
                 for (line in lines) drawTrace(line, selected?.number)
+                for (line in lines) {
+                    if (line.arrow != null) {
+                        val color = if (selected == null) line.color else ink
+                        drawArrow(line.arrow, line.direction, color, 9.dp.toPx())
+                    }
+                }
             }
 
             Row(
@@ -139,9 +155,18 @@ fun SprintMap(
     }
 }
 
-private data class Trace(val number: Int, val path: Path, val start: Offset, val end: Offset)
+private data class Trace(
+    val number: Int,
+    val path: Path,
+    val start: Offset,
+    val end: Offset,
+    val color: Color,
+    val arrow: Offset?,
+    val direction: Offset,
+    val paired: Boolean,
+)
 
-private fun Camera.trace(track: Track): Trace {
+private fun Camera.trace(track: Track, style: TrackStyle?, selected: Int?): Trace {
     val start = screen(track.points.first()).offset()
     val path = Path().apply {
         moveTo(start.x, start.y)
@@ -150,20 +175,35 @@ private fun Camera.trace(track: Track): Trace {
             lineTo(p.x.toFloat(), p.y.toFloat())
         }
     }
-    return Trace(track.number, path, start, screen(track.points.last()).offset())
+    val arrow = style?.takeIf {
+        (if (selected == null) it.representative else track.number == selected) &&
+            it.length * worldPx > 40 * density
+    }?.let {
+        val offset = if (selected == null) it.offsetDp.offset() * density.toFloat() else Offset.Zero
+        screen(it.anchor).offset() + offset
+    }
+    return Trace(
+        track.number, path, start, screen(track.points.last()).offset(),
+        Color(style?.color ?: routeColor(track.number - 1)), arrow,
+        style?.tangent?.offset() ?: Offset.Zero, style != null && style.offsetDp != Point(0.0, 0.0),
+    )
 }
 
 private fun DrawScope.drawTrace(line: Trace, selection: Int?) {
     val picked = line.number == selection
     val dim = selection != null && !picked
-    val color = if (picked) lime else trackColors[(line.number - 1) % trackColors.size]
+    val color = if (picked) lime else line.color
     fun stroke(width: Float) = Stroke(width * density, cap = StrokeCap.Round, join = StrokeJoin.Round)
     if (!dim) drawPath(line.path, Color.White, style = stroke(if (picked) 10f else 7f))
     if (picked) drawPath(line.path, ink, style = stroke(8f))
     drawPath(line.path, color, alpha = if (dim) 0.4f else 1f, style = stroke(if (dim) 3f else 4f))
     if (dim) return
 
-    val radius = if (picked) 8.dp.toPx() else 6.dp.toPx()
+    val radius = when {
+        picked -> 8.dp
+        line.paired -> 4.dp
+        else -> 6.dp
+    }.toPx()
     drawCircle(ink, radius, line.start)
     drawCircle(color, radius * 0.67f, line.start)
     drawCircle(Color.White, radius * 0.32f, line.start)

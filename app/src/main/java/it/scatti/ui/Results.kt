@@ -1,5 +1,6 @@
 package it.scatti.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,8 +15,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -25,8 +26,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,14 +42,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import it.scatti.core.SprintResult
 import it.scatti.core.WorkoutRecord
 import it.scatti.core.formatTime
@@ -55,67 +66,7 @@ import kotlin.math.roundToLong
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun HistoryScreen(
-    records: List<WorkoutRecord>,
-    scroll: LazyListState,
-    onOpen: (WorkoutRecord) -> Unit,
-    onBack: () -> Unit,
-) {
-    Column(Modifier.fillMaxSize()) {
-        TopBar("Storico", onBack)
-        if (records.isEmpty()) {
-            Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                    .padding(horizontal = PagePadding, vertical = 16.dp),
-            ) {
-                TrackPanel {
-                    Column(Modifier.fillMaxWidth(0.65f).padding(start = 20.dp, top = 26.dp, bottom = 26.dp)) {
-                        BrandMark(Modifier.size(35.dp), Lime)
-                        Text(
-                            "Ancora nessuna serie",
-                            Modifier.padding(top = 12.dp),
-                            color = Paper, fontSize = 25.sp, lineHeight = 30.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                }
-                Text(
-                    "Dopo il primo allenamento ritroverai qui i tempi e la mappa degli scatti.",
-                    Modifier.padding(vertical = 22.dp),
-                    fontSize = 17.sp, lineHeight = 24.sp, color = Muted,
-                )
-                PrimaryButton("Scegli una serie", onBack)
-            }
-        } else {
-            LazyColumn(Modifier.fillMaxWidth().padding(horizontal = PagePadding), state = scroll) {
-                items(records, key = { it.startedAtMs }) { record ->
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .clickable(role = Role.Button, onClickLabel = "Apri riepilogo") { onOpen(record) }
-                            .padding(vertical = 19.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            RecordTitle(record)
-                            record.reliable.minOfOrNull { it.elapsedMs }?.let {
-                                Text(
-                                    "Migliore · ${formatTime(it)}",
-                                    Modifier.padding(top = 7.dp),
-                                    fontSize = 15.sp, color = Good, fontWeight = FontWeight.Medium,
-                                )
-                            } ?: Text("GPS debole", color = Amber, fontSize = 15.sp)
-                        }
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(26.dp))
-                    }
-                    HorizontalDivider()
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun RecordTitle(record: WorkoutRecord) {
+internal fun RecordTitle(record: WorkoutRecord) {
     val config = record.config
     Text(workoutDate(record.startedAtMs), fontSize = 15.sp, color = Muted)
     SectionTitle(
@@ -138,10 +89,12 @@ internal fun ResultsScreen(
     record: WorkoutRecord,
     onBack: () -> Unit,
     onShare: () -> Unit,
+    onShareImage: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var selected by rememberSaveable(record.startedAtMs) { mutableStateOf<Int?>(null) }
-    var confirming by rememberSaveable { mutableStateOf(false) }
+    var confirming by rememberSaveable(record.startedAtMs) { mutableStateOf(false) }
+    var confirmImage by rememberSaveable(record.startedAtMs) { mutableStateOf(false) }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val reliable = remember(record) { record.reliable }
@@ -179,6 +132,17 @@ internal fun ResultsScreen(
                 }
             }
             item {
+                OutlinedButton(
+                    onClick = { confirmImage = true },
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 52.dp),
+                    shape = RoundedCornerShape(17.dp),
+                ) {
+                    ImageIcon()
+                    Spacer(Modifier.width(10.dp))
+                    Text("Condividi immagine", fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            item {
                 if (best != null && mean != null) {
                     FlowRow(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
@@ -207,7 +171,7 @@ internal fun ResultsScreen(
             }
             item {
                 Text(
-                    "Le tracce restano sul telefono. OpenStreetMap riceve la zona visualizzata. Il testo condiviso include i tempi senza coordinate.",
+                    "OpenStreetMap riceve la zona visualizzata. Condividi i tempi per inviare solo testo, senza mappa né coordinate.",
                     Modifier.padding(top = 15.dp, bottom = 10.dp),
                     fontSize = 14.sp, lineHeight = 19.sp, color = Muted,
                 )
@@ -227,6 +191,36 @@ internal fun ResultsScreen(
             }
         }
     }
+    if (confirmImage) {
+        AlertDialog(
+            onDismissRequest = { confirmImage = false },
+            modifier = Modifier.padding(horizontal = 18.dp).widthIn(max = 490.dp).fillMaxWidth(),
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (!compact) {
+                        SectionTitle(
+                            "Condividere la mappa?",
+                            Modifier.padding(bottom = 12.dp).semantics { heading() },
+                        )
+                    }
+                    Text(
+                        "L’immagine mostra la zona, le tracce e i tempi di tutti gli scatti della serie.",
+                        color = Ink, fontSize = 16.sp, lineHeight = 21.sp,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmImage = false
+                    onShareImage()
+                }) { Text("Continua") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmImage = false }) { Text("Annulla") }
+            },
+        )
+    }
     if (confirming) {
         ConfirmAction(
             title = "Eliminare la serie?",
@@ -238,6 +232,27 @@ internal fun ResultsScreen(
             },
             onCancel = { confirming = false },
         )
+    }
+}
+
+@Composable
+private fun ImageIcon() {
+    Canvas(Modifier.size(24.dp)) {
+        val d = size.minDimension
+        val pen = Stroke(d * 0.075f, join = StrokeJoin.Round)
+        drawRoundRect(
+            Ink, Offset(d * 0.06f, d * 0.13f), Size(d * 0.88f, d * 0.74f),
+            CornerRadius(d * 0.12f), style = pen,
+        )
+        drawCircle(Ink, d * 0.08f, Offset(d * 0.3f, d * 0.38f))
+        val peaks = Path().apply {
+            moveTo(d * 0.08f, d * 0.76f)
+            lineTo(d * 0.31f, d * 0.56f)
+            lineTo(d * 0.43f, d * 0.68f)
+            lineTo(d * 0.68f, d * 0.4f)
+            lineTo(d * 0.94f, d * 0.69f)
+        }
+        drawPath(peaks, Ink, style = pen)
     }
 }
 

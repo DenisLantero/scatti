@@ -60,7 +60,7 @@ internal data class Camera(
     }
 
     /** Return only tiles intersecting the visible part of this map. */
-    fun tiles(visible: VisibleArea, enabled: Boolean = true): List<Tile> {
+    fun tiles(visible: VisibleArea, enabled: Boolean = true, zoom: Int? = null): List<Tile> {
         if (!enabled) return emptyList()
         val left = visible.left.coerceAtLeast(0.0)
         val top = visible.top.coerceAtLeast(0.0)
@@ -68,7 +68,7 @@ internal data class Camera(
         val bottom = visible.bottom.coerceAtMost(height.toDouble())
         if (left >= right || top >= bottom) return emptyList()
 
-        val z = ceil(log2(worldPx / (256 * density))).toInt().coerceIn(0, 19)
+        val z = zoom ?: ceil(log2(worldPx / (256 * density))).toInt().coerceIn(0, 19)
         val count = 1 shl z
         val side = worldPx / count
         val originX = center.x * count - width / (2 * side)
@@ -137,7 +137,7 @@ internal fun Camera.pick(
     return if (index < 0) candidates.minBy { it.second }.first else candidates[(index + 1) % candidates.size].first
 }
 
-private fun distanceToSegmentSq(p: Point, a: Point, b: Point): Double {
+internal fun distanceToSegmentSq(p: Point, a: Point, b: Point): Double {
     val dx = b.x - a.x
     val dy = b.y - a.y
     val lengthSq = dx * dx + dy * dy

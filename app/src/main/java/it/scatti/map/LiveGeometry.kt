@@ -37,13 +37,13 @@ internal fun GeoPoint.destination(bearing: Double, metres: Double): GeoPoint {
     return GeoPoint(Math.toDegrees(nextLat), (longitude + Math.toDegrees(deltaLon) + 540.0) % 360.0 - 180.0)
 }
 
-private fun GeoPoint.worldUnitsPerMetre(): Double {
+internal fun GeoPoint.worldUnitsPerMetre(): Double {
     val latitudeRad = Math.toRadians(latitude.coerceIn(-85.05112878, 85.05112878))
     return 1.0 / (2 * PI * EARTH_RADIUS_M * cos(latitudeRad))
 }
 
 /** A local projection keeps the trail continuous when it crosses the antimeridian. */
-private fun GeoPoint.near(start: Point): Point {
+internal fun GeoPoint.near(start: Point): Point {
     val p = project()
     return p.copy(x = p.x + round(start.x - p.x))
 }
@@ -61,10 +61,10 @@ internal data class SprintProjection(
     val current get() = trail.last()
 
     /** In motion, fit the trail and flag. Keep the unzoomed circle when there is no heading yet. */
-    fun runningCamera(width: Int, height: Int, density: Double): Camera {
+    fun runningCamera(width: Int, height: Int, density: Double, future: List<Point> = emptyList()): Camera {
         val wide = camera(width, height, density)
         val end = finish ?: return wide
-        val route = Track(1, trail + end)
+        val route = Track(1, trail + future + end)
         val frame = Camera.fit(listOf(route), width, height, density)
         // Leave the corners free for the compass, the top of the flag and map attribution.
         // Stepped zoom avoids tiny scale changes between consecutive fixes on a straight.

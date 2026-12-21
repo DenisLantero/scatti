@@ -31,12 +31,24 @@ La [posizione per la mappa](../app/src/main/java/it/scatti/service/MapLocation.k
 Scatti accetta suggerimenti di zona vecchi al massimo dieci minuti, con raggio di incertezza entro due chilometri.
 La schermata distingue queste indicazioni da una misura GPS attuale. Soltanto i campioni GPS freschi possono far partire il conto alla rovescia.
 
-Il tocco indica la direzione. La distanza dipende sempre dal programma.
-La [proiezione del traguardo](../app/src/main/java/it/scatti/map/LiveGeometry.kt) usa la direzione dei tratti recenti e i metri rimasti.
-La bandiera spiega dove si arriverebbe proseguendo in linea retta, anche se la posizione cade fuori dalla strada.
-La stima si aggiorna durante una curva. Il cronometro considera il percorso misurato.
+Il [rilevamento della direzione](../core/src/main/kotlin/it/scatti/core/WalkingHeading.kt) usa gli spostamenti recenti del telefono.
+Richiede almeno due secondi e più posizioni coerenti. La soglia di spostamento varia da 3,5 a 10 metri in base alla precisione.
+Quando ti fermi, la freccia torna un punto e l’anteprima mantiene l’ultima direzione.
+Toccare una freccia fissa il senso di marcia. La posizione continua ad aggiornarsi.
 
-## Soglie della versione 1.1
+La [rete stradale](../core/src/main/kotlin/it/scatti/core/RoadNetwork.kt) deriva dai riquadri vettoriali di OpenStreetMap.
+Scatti cerca una strada vicina e calcola fino a due percorsi nei sensi opposti.
+Alle diramazioni considera il nome, il tipo di strada e l’angolo della svolta.
+La previsione può scegliere la strada sbagliata, soprattutto agli incroci e vicino a strade parallele.
+Quando il percorso termina prima della distanza prevista, Scatti indica i metri coperti dalla strada e nasconde la bandiera.
+
+La [proiezione del traguardo](../app/src/main/java/it/scatti/map/RoadGuidance.kt) usa i metri rimasti e il senso di marcia.
+La distanza dalla strada deve essere entro 25 m e un quarto dei metri rimasti.
+In assenza di una strada vicina, Scatti proietta il traguardo in linea retta.
+Il [cronometro](../core/src/main/kotlin/it/scatti/core/SessionEngine.kt) riceve le misure GPS indipendentemente dalla mappa.
+Solo dopo il via inizia il conteggio dei metri.
+
+## Soglie della versione 1.2
 
 Queste soglie descrivono il comportamento del software. La loro efficacia su strada richiede prove all’aperto.
 
@@ -58,10 +70,10 @@ Queste soglie descrivono il comportamento del software. La loro efficacia su str
 ## Verifica all’aperto
 
 1. Scegliere un tratto con distanza conosciuta e cielo libero.
-2. Provare i bip con il telefono in tasca.
+2. Provare i bip e le vibrazioni con il telefono in tasca.
 3. Avviare una serie breve e spegnere lo schermo.
 4. Partire al segnale e confrontare il bip di arrivo con la linea di riferimento.
-5. Ripetere la prova nei due sensi e annotare lo scarto.
+5. Camminare in senso opposto nel recupero, verificare la nuova bandiera e ripetere la prova annotando lo scarto.
 6. Verificare che gli scatti incerti siano esclusi dalla media e dal miglior tempo.
 
 I decimi visualizzati esprimono l’arrotondamento del cronometro.

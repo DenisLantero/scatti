@@ -16,6 +16,7 @@ import it.scatti.GpsStatus
 import it.scatti.LocationIssue
 import it.scatti.core.GeoPoint
 import it.scatti.core.GpsFix
+import it.scatti.core.WalkingHeading
 
 internal const val ACQUISITION_SECONDS = 45
 
@@ -31,6 +32,8 @@ internal class GpsReceiver(
     private var running = false
     private var startedMs = 0L
     private var last: GpsFix? = null
+    private val movement = WalkingHeading()
+    private var bearing: Double? = null
     private var visible: Int? = null
     private var used: Int? = null
     private var registered = false
@@ -98,6 +101,7 @@ internal class GpsReceiver(
                 point = current?.point, accuracyM = current?.accuracyM,
                 waitedSec = ((now - startedMs) / 1000).toInt(),
                 visibleSatellites = visible, usedSatellites = used,
+                movementBearing = bearing.takeIf { current != null },
             ),
         )
     }
@@ -111,6 +115,7 @@ internal class GpsReceiver(
         if (sample.elapsedMs <= (last?.elapsedMs ?: -1L)) return
         if (sample.point.isUsable() && sample.accuracyM.isFinite() && sample.accuracyM > 0) {
             last = sample
+            bearing = movement.add(sample)
             sendStatus()
         }
         onFix(sample, now)

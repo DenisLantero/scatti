@@ -1,6 +1,7 @@
 package it.scatti.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
@@ -19,16 +23,25 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -38,7 +51,12 @@ import it.scatti.GpsStatus
 import it.scatti.LocationIssue
 import it.scatti.core.GeoPoint
 import it.scatti.core.Phase
+import it.scatti.core.RoadNetwork
 import it.scatti.map.LiveSprintMap
+import it.scatti.map.RoadGuidance
+import it.scatti.map.StreetMapData
+import it.scatti.map.angleBetween
+import it.scatti.map.compassLabel
 import it.scatti.map.destination
 import it.scatti.service.ACQUISITION_SECONDS
 import kotlin.math.ceil
@@ -82,9 +100,14 @@ internal fun GpsReadout(gps: GpsStatus, modifier: Modifier = Modifier) {
     }
 }
 
-private data class MapAnchor(val point: GeoPoint?, val accuracyM: Double?, val label: String?)
+internal data class MapAnchor(
+    val point: GeoPoint?,
+    val accuracyM: Double?,
+    val label: String?,
+    val canFollowRoad: Boolean = point != null && (accuracyM == null || accuracyM <= 25.0),
+)
 
-private fun AppState.mapAnchor(): MapAnchor {
+internal fun AppState.mapAnchor(): MapAnchor {
     val current = session
     if (current != null && current.phase != Phase.SEEKING) {
         val fix = current.lastFix
@@ -103,13 +126,19 @@ private fun AppState.mapAnchor(): MapAnchor {
             hint.ageSec >= 10 -> "Ultima posizione · ${hint.ageSec} s fa"
             else -> "Zona approssimativa"
         }
-        return MapAnchor(hint.point, hint.accuracyM, age)
+        val recent = gps.issue == null && hint.accuracyM <= 25.0 && hint.ageSec < 10
+        return MapAnchor(hint.point, hint.accuracyM, age, canFollowRoad = recent)
     }
     return MapAnchor(null, null, "Schema senza posizione")
 }
 
 @Composable
-internal fun CourseMap(state: AppState, actions: AppActions, modifier: Modifier = Modifier) {
+internal fun CourseMap(
+    state: AppState,
+    actions: AppActions,
+    modifier: Modifier = Modifier,
+    onReverseBearing: (Double?) -> Unit,
+) {
     val session = state.session
     val config = session?.config ?: state.preview ?: return
     val anchor = state.mapAnchor()
@@ -130,7 +159,13 @@ internal fun CourseMap(state: AppState, actions: AppActions, modifier: Modifier 
         accuracyM = anchor.accuracyM,
         interactive = session?.phase != Phase.SPRINT,
         streets = anchor.point != null && state.mapEnabled,
-    )
+        followRoads = state.followRoads && anchor.canFollowRoad,
+        movement = state.gps.movementBearing,
+        lastDirection = state.lastMovementBearing,
+    ) { guide, data, retry ->
+        SideEffect { onReverseBearing(guide.reverseBearing) }
+        DirectionPanel(state, actions, guide, data, anchor.canFollowRoad, retry)
+    }
 }
 
 @Composable
@@ -141,19 +176,17 @@ internal fun PreviewScreen(state: AppState, actions: AppActions) {
         ExampleCourse(config.distanceM) { actions.showExample(false) }
         return
     }
-    val bearing = state.bearing
+    val bearing = state.bearing ?: state.lastMovementBearing
+    var reverse by remember { mutableStateOf<Double?>(null) }
     val gps = state.gps
     val anchor = state.mapAnchor()
     val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
     TrainingPage(
         footer = { PrimaryButton("Avvia serie", { actions.start(config) }, Icons.Default.PlayArrow) },
         mapPanel = {
-            CourseMap(state, actions, Modifier.fillMaxWidth().height((windowHeight * 0.38f).coerceIn(220.dp, 375.dp)))
-            Text(
-                if (bearing == null) "Tocca la mappa nella direzione in cui correrai. Il cerchio indica ${config.distanceM} m."
-                else "La bandiera indica l’arrivo in linea retta. In corsa si aggiorna con la tua direzione e i metri rimasti.",
-                Modifier.padding(top = 12.dp), color = Ink, fontSize = 16.sp, lineHeight = 21.sp,
-            )
+            CourseMap(state, actions, Modifier.fillMaxWidth().height((windowHeight * 0.35f).coerceIn(220.dp, 375.dp))) {
+                reverse = it
+            }
             if (gps.issue != null) {
                 val reason = when (gps.issue) {
                     LocationIssue.PERMISSION -> "Per cronometrare, consenti la posizione precisa durante l’uso."
@@ -171,8 +204,6 @@ internal fun PreviewScreen(state: AppState, actions: AppActions) {
                 TextButton(onClick = { actions.showExample(true) }) { Text("Prova senza GPS", fontWeight = FontWeight.Bold) }
                 if (gps.issue != null) {
                     TextButton(onClick = actions::locationSettings) { Text("Impostazioni posizione") }
-                } else if (bearing != null) {
-                    TextButton(onClick = { actions.setBearing(null) }) { Text("Azzera direzione") }
                 }
             }
             Text(
@@ -203,9 +234,120 @@ internal fun PreviewScreen(state: AppState, actions: AppActions) {
                 Modifier.align(Alignment.CenterVertically).heightIn(min = 26.dp),
             )
             if (bearing != null) {
-                TextButton(onClick = { actions.setBearing((bearing + 180) % 360) }) {
+                TextButton(onClick = { actions.setBearing(reverse ?: (bearing + 180) % 360) }) {
                     Text("Inverti", fontWeight = FontWeight.Bold)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DirectionPanel(
+    state: AppState,
+    actions: AppActions,
+    guide: RoadGuidance,
+    data: StreetMapData,
+    located: Boolean,
+    retry: () -> Unit,
+) {
+    val running = state.session?.phase == Phase.SPRINT
+    val move = state.gps.movementBearing
+    val road = guide.selected?.name ?: guide.choices.firstOrNull()?.name
+    val hasRoad = guide.choices.isNotEmpty()
+    val automatic = state.bearing == null
+    val direction = state.bearing ?: state.lastMovementBearing
+    val straight = when {
+        running -> "Stima in linea retta"
+        direction == null -> "Tocca la mappa per indicare la direzione."
+        else -> "Arrivo stimato in linea retta."
+    }
+    val description = when {
+        !located -> straight
+        !state.followRoads -> straight
+        data.loading -> "Cerco la strada…"
+        !hasRoad && data.missing -> "Dati stradali assenti. $straight"
+        !hasRoad -> "Strada non rilevata. $straight"
+        guide.incomplete -> "Strada tracciata per ${guide.selected?.lengthM?.toInt()} m. Traguardo incerto."
+        guide.selected == null && direction != null -> "Strada interrotta in questo senso. $straight"
+        else -> road ?: "Percorso su strada"
+    }
+    Text(
+        description, Modifier.padding(top = 10.dp), fontSize = 16.sp, lineHeight = 21.sp,
+        color = if (guide.incomplete) Amber else Ink, fontWeight = FontWeight.SemiBold,
+    )
+    if (running) return
+    if (move != null) {
+        Text(
+            "Ti muovi verso ${compassLabel(move)}" + if (automatic) " · Direzione automatica" else "",
+            Modifier.padding(top = 3.dp), color = Color(0xFF1454BB), fontSize = 14.sp,
+            fontWeight = FontWeight.Medium, lineHeight = 19.sp,
+        )
+    }
+    if (hasRoad) {
+        val largeText = LocalDensity.current.fontScale > 1.25f
+        FlowRow(
+            Modifier.fillMaxWidth().padding(top = 9.dp).selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            maxItemsInEachRow = if (largeText) 1 else 2,
+        ) {
+            for (choice in guide.choices) {
+                val chosen = choice == guide.selected
+                val compass = compassLabel(choice.bearing)
+                val label = when {
+                    move == null -> compass
+                    angleBetween(choice.bearing, move) < 70 -> "Avanti"
+                    angleBetween(choice.bearing, move) > 110 -> "Ritorno"
+                    else -> compass
+                }
+                Row(
+                    Modifier.weight(1f).clip(RoundedCornerShape(15.dp))
+                        .background(if (chosen) Ink else Pale)
+                        .selectable(chosen, role = Role.RadioButton) { actions.setBearing(choice.bearing) }
+                        .heightIn(min = 50.dp).padding(horizontal = 8.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val color = if (chosen) Lime else Ink
+                    Canvas(Modifier.size(21.dp).rotate(choice.bearing.toFloat()).semantics {
+                        if (label != compass) contentDescription = compass
+                    }) {
+                        val d = size.minDimension
+                        drawPath(Path().apply {
+                            moveTo(d * .5f, 0f)
+                            lineTo(d * .93f, d)
+                            lineTo(d * .5f, d * .78f)
+                            lineTo(d * .07f, d)
+                            close()
+                        }, color)
+                    }
+                    Text(
+                        label, Modifier.padding(start = 9.dp), color = color, fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp, lineHeight = 20.sp,
+                    )
+                }
+            }
+        }
+        if (state.preview != null && direction == null) {
+            Text(
+                "Scegli un senso o fai qualche passo per rilevarlo in automatico.",
+                Modifier.padding(top = 9.dp), color = Muted, fontSize = 15.sp, lineHeight = 20.sp,
+            )
+        }
+    }
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        if (located) {
+            TextButton(onClick = { actions.followRoads(!state.followRoads) }) {
+                Text(if (state.followRoads) "Direzione libera" else "Segui la strada")
+            }
+        }
+        if (data.missing) TextButton(onClick = retry) { Text("Ricarica strade") }
+        if (!automatic) {
+            TextButton(onClick = { actions.setBearing(null) }) {
+                Text(if (move == null) "Azzera direzione" else "Segui il movimento")
             }
         }
     }
@@ -214,10 +356,22 @@ internal fun PreviewScreen(state: AppState, actions: AppActions) {
 /** A separate, simulated course with no GPS measurement or workout record. */
 @Composable
 private fun ExampleCourse(distance: Int, onBack: () -> Unit) {
-    val park = GeoPoint(45.4742, 9.1740)
-    var direction by rememberSaveable { mutableDoubleStateOf(54.0) }
+    val park = GeoPoint(45.4748653, 9.1764805)
+    var network by remember { mutableStateOf<RoadNetwork?>(null) }
+    var direction by rememberSaveable { mutableDoubleStateOf(122.0) }
     var fraction by rememberSaveable { mutableFloatStateOf(0f) }
     val completed = (fraction * distance).roundToInt()
+    val course = remember(network, direction, distance) {
+        network?.choices(park, distance.toDouble(), direction)?.firstOrNull()
+            ?.takeIf { it.lengthM >= distance && angleBetween(direction, it.bearing) < 110 }
+    }
+    val trace = remember(network, direction, completed, course) {
+        when {
+            completed == 0 -> emptyList()
+            course != null -> network?.choices(park, completed.toDouble(), direction)?.firstOrNull()?.path.orEmpty()
+            else -> listOf(park, park.destination(direction, completed.toDouble()))
+        }
+    }
     TrainingPage(
         footer = { PrimaryButton("Torna all’anteprima", onBack) },
         mapPanel = {
@@ -227,11 +381,16 @@ private fun ExampleCourse(distance: Int, onBack: () -> Unit) {
                 bearing = direction,
                 onBearing = { direction = it },
                 modifier = Modifier.fillMaxWidth().height(310.dp),
-                path = listOf(park, park.destination(direction, completed.toDouble())),
+                path = trace,
                 remainingM = (distance - completed).toDouble(),
-            )
+                interactive = completed == 0,
+                followRoads = true,
+            ) { _, data, _ ->
+                SideEffect { network = data.network }
+            }
             Text(
-                "Tocca la mappa per cambiare direzione. Sposta il cursore per simulare lo scatto.",
+                if (completed == 0) "Tocca la mappa per scegliere un senso. Sposta il cursore per simulare lo scatto."
+                else "Riporta il cursore alla partenza per cambiare direzione.",
                 Modifier.padding(top = 14.dp), fontSize = 16.sp, lineHeight = 22.sp,
             )
             Slider(

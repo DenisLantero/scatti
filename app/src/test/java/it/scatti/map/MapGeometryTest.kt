@@ -149,7 +149,7 @@ class MapGeometryTest {
     fun tileRequestContainsOnlyPublicTileCoordinatesAndIdentifiesTheApp() {
         val request = TileId(12, 144, 221).asRequest()
         assertEquals("https://tile.openstreetmap.org/12/144/221.png", request.url.toString())
-        assertEquals("ScattiAndroid/1.0 (+https://github.com/DenisLantero/scatti)", request.header("User-Agent"))
+        assertEquals("ScattiAndroid/1.2 (+https://github.com/DenisLantero/scatti)", request.header("User-Agent"))
         assertNull(request.header("Referer"))
         assertFalse(request.cacheControl.noCache)
         assertNull(request.body)

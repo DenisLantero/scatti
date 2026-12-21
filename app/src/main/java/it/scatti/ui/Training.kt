@@ -110,7 +110,8 @@ internal fun TrainingScreen(
                 LaunchedEffect(Unit) { requester.bringIntoView() }
                 Row(Modifier.fillMaxWidth().bringIntoViewRequester(requester)) {
                     Text(
-                        "Conto alla rovescia, via, arrivo e fine serie. I toni discendenti segnalano la perdita del GPS.",
+                        "Dopo il conto alla rovescia e il via, due bip lunghi e una doppia vibrazione indicano l’arrivo. " +
+                            "A fine serie senti toni ascendenti e tre vibrazioni. I toni discendenti segnalano la perdita del GPS.",
                         Modifier.weight(1f).padding(bottom = 12.dp, top = 5.dp),
                         fontSize = 14.sp,
                         lineHeight = 19.sp,

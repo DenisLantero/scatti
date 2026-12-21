@@ -89,3 +89,22 @@ La [prova all’aperto](MISURA.md#verifica-allaperto) serve a misurare lo scarto
 
 Per riprodurre le condizioni usare un emulatore dedicato e coordinate fittizie.
 Verificare il [comportamento sul campo](MISURA.md#verifica-allaperto) con il telefono destinato alla corsa.
+
+## Prove della versione 1.2.0
+
+| Prova | Risultato osservato |
+| --- | --- |
+| Due scatti simulati da 100 m, recupero di 60 s e schermo spento all’arrivo | Android 15 ha registrato due impulsi al primo arrivo e tre all’ultimo. Entrambe le tracce coprono 100 m. |
+| Camminata di ritorno durante il recupero | La freccia ha cambiato senso e la bandiera ha seguito la curva. I metri di recupero sono rimasti fuori dalle tracce. |
+| Zona senza dati in cache e rete assente | La serie è terminata con due tempi. Il PNG ha mostrato le tracce e le direzioni sulla griglia. |
+| [Storico di esempio](img/storico.png) | Le serie della stessa data e distanza condividono il giorno. Le date successive alla quinta restano accessibili. |
+| [Immagine di esempio](img/scheda.png) | Dieci scatti sullo stesso tratto si distinguono per senso e numero. Il settimo tempo ha GPS debole e resta fuori dalle statistiche. |
+| Menu di condivisione | Android ha mostrato il testo senza coordinate e l’anteprima del PNG. I test verificano il permesso di sola lettura. |
+| Android 16, caratteri al 165% | Le schermate dello storico e la conferma di condivisione restano utilizzabili in verticale e in orizzontale. |
+
+Per ripetere la prova della mappa, aprire **Mappa dello scatto → Prova senza GPS** e muovere il cursore.
+Per provare il cambio di senso automatico, inviare posizioni simulate a intervalli di un secondo lungo una strada.
+Invertire l’ordine delle posizioni dopo il primo arrivo. Verificare la freccia, la bandiera e le due tracce nel riepilogo.
+
+Gli emulatori verificano le richieste di vibrazione e i test JVM controllano la durata dei campioni audio.
+Volume in tasca, intensità delle vibrazioni e precisione su strada richiedono un telefono reale.

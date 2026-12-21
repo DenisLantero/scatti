@@ -4,9 +4,42 @@ import it.scatti.core.Cue
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class CueWaveTest {
+    @Test
+    fun bothFinishCuesLastNearlyTwoSecondsAndVibrateOnEachBeat() {
+        for (cue in Cue.entries) {
+            val samples = CueWave.samples(cue)
+            val duration = CueWave.durationMs(cue)
+            assertEquals(duration * CueWave.RATE / 1_000, samples.size.toLong())
+            if (cue != Cue.ARRIVAL && cue != Cue.COMPLETE) {
+                assertNull(CueWave.vibration(cue))
+                continue
+            }
+            assertEquals(1920L, duration)
+            val pattern = assertNotNull(CueWave.vibration(cue))
+            assertEquals(if (cue == Cue.ARRIVAL) 4 else 6, pattern.size)
+            assertTrue(pattern.sum() <= duration)
+            var startMs = 0L
+            for ((i, ms) in pattern.withIndex()) {
+                if (i % 2 == 1) {
+                    val start = (startMs * CueWave.RATE / 1000).toInt()
+                    assertTrue(samples.sliceArray(start until start + 4800).count { it.toInt() != 0 } > 4000)
+                }
+                startMs += ms
+            }
+        }
+    }
+
+    @Test
+    fun shortestRestCanPlayTheNextTickBetweenArrivalTones() {
+        val samples = CueWave.samples(Cue.ARRIVAL)
+        assertTrue(samples.sliceArray(48_000 until 55_200).all { it.toInt() == 0 })
+    }
+
     @Test
     fun eachCueStartsAndEndsAtZeroAndStaysBelowClipping() {
         for (cue in Cue.entries) {

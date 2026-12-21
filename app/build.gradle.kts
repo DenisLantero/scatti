@@ -12,8 +12,8 @@ android {
         applicationId = "it.scatti.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -46,6 +46,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.google.protobuf:protobuf-javalite:4.37.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation(kotlin("test-junit"))
     testImplementation("org.json:json:20250517")

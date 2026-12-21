@@ -250,7 +250,7 @@ internal fun ConfirmAction(
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text(title, fontWeight = FontWeight.Bold) },
-        text = { Text(message) },
+        text = { Text(message, Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = {
             TextButton(onClick = onConfirm) { Text(action, color = Danger, fontWeight = FontWeight.Bold) }
         },

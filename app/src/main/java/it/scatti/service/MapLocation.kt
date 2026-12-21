@@ -69,10 +69,15 @@ internal class MapLocation(
     }
 
     override fun onLocationChanged(location: Location) {
+        update(location.provider ?: return, location.toGpsFix(), SystemClock.elapsedRealtime())
+    }
+
+    // Keep the most recent walked position as the hint if reception briefly drops.
+    // The preview already receives GPS updates, so no second GPS request is needed.
+    fun previewFix(fix: GpsFix, now: Long) = update(LocationManager.GPS_PROVIDER, fix, now)
+
+    private fun update(source: String, fix: GpsFix, now: Long) {
         if (!running) return
-        val source = location.provider ?: return
-        val fix = location.toGpsFix()
-        val now = SystemClock.elapsedRealtime()
         if (fix.elapsedMs <= (candidates[source]?.elapsedMs ?: -1L)) return
         if (chooseArea(listOf(fix), now) == null) return
         candidates[source] = fix

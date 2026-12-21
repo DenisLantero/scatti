@@ -6,6 +6,7 @@ import androidx.core.content.edit
 import it.scatti.core.SessionState
 import it.scatti.core.WorkoutConfig
 import it.scatti.core.WorkoutRecord
+import it.scatti.storage.CardShare
 import it.scatti.storage.WorkoutArchive
 import java.io.File
 import java.util.concurrent.Executors
@@ -26,12 +27,14 @@ class ScattiApplication : Application() {
 class TrainingStore(context: Context) {
     private val preferences = context.getSharedPreferences("serie", Context.MODE_PRIVATE)
     private val archive = WorkoutArchive(File(context.noBackupFilesDir, "serie"))
+    private val cards = CardShare(context.cacheDir)
     private val disk = Executors.newSingleThreadExecutor()
     private val mutable = MutableStateFlow(AppState(initialConfig = lastConfig()))
     val state = mutable.asStateFlow()
 
     init {
         disk.execute {
+            cards.clean()
             try {
                 val history = archive.load()
                 mutable.update { old ->
@@ -78,11 +81,21 @@ class TrainingStore(context: Context) {
 
     fun setBearing(degrees: Double?) = mutable.update { old ->
         if (!old.mapEnabled || degrees?.isFinite() == false) old
-        else old.copy(bearing = degrees?.let { ((it % 360.0) + 360.0) % 360.0 })
+        else old.copy(
+            bearing = degrees?.let { ((it % 360.0) + 360.0) % 360.0 },
+            lastMovementBearing = if (degrees == null) old.gps.movementBearing else old.lastMovementBearing,
+        )
     }
 
+    fun followRoads(enabled: Boolean) = mutable.update { it.copy(followRoads = enabled) }
+
     fun gps(status: GpsStatus) = mutable.update { old ->
-        if (old.preview == null && old.session == null) old else old.copy(gps = status)
+        if (old.preview == null && old.session == null) old else old.copy(
+            gps = status,
+            lastMovementBearing = if (old.mapEnabled && status.issue == null) {
+                status.movementBearing ?: old.lastMovementBearing
+            } else null,
+        )
     }
 
     fun areaHint(hint: AreaHint?) = mutable.update { old ->
@@ -91,6 +104,7 @@ class TrainingStore(context: Context) {
 
     private fun AppState.withoutMap() = copy(
         preview = null, example = false, mapEnabled = false, bearing = null, gps = GpsStatus(), areaHint = null,
+        followRoads = true, lastMovementBearing = null,
     )
 
     fun start(config: WorkoutConfig) {
@@ -108,7 +122,7 @@ class TrainingStore(context: Context) {
     }
 
     fun publish(session: SessionState?) {
-        mutable.update { if (session == null) it.withoutMap().copy(session = null) else it.copy(session = session) }
+        mutable.update { if (session == null) it.withoutMap().copy(session = null) else it.withSession(session) }
     }
 
     fun save(record: WorkoutRecord, finished: Boolean) {
@@ -132,6 +146,7 @@ class TrainingStore(context: Context) {
         disk.execute {
             try {
                 archive.delete(record.startedAtMs)
+                cards.clean(deletedId = record.startedAtMs)
                 mutable.update { old ->
                     old.copy(
                         history = old.history.filterNot { it.startedAtMs == record.startedAtMs },

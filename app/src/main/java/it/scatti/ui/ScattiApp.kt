@@ -8,8 +8,10 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -20,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,7 +45,7 @@ fun ScattiApp(state: AppState, actions: AppActions) {
         mutableStateOf(state.initialConfig)
     }
     var resultId by rememberSaveable { mutableStateOf<Long?>(null) }
-    val historyScroll = rememberLazyListState()
+    val historyState = rememberSaveableStateHolder()
     val session = state.session
     val record = (state.openResultId ?: resultId)?.let { id ->
         state.history.find { it.startedAtMs == id }
@@ -82,17 +85,19 @@ fun ScattiApp(state: AppState, actions: AppActions) {
                             record = record,
                             onBack = goBack,
                             onShare = { actions.share(record) },
+                            onShareImage = { actions.shareImage(record) },
                             onDelete = {
                                 resultId = null
                                 actions.delete(record)
                             },
                         )
-                        page == Page.History -> HistoryScreen(
-                            records = state.history,
-                            scroll = historyScroll,
-                            onOpen = { resultId = it.startedAtMs },
-                            onBack = goBack,
-                        )
+                        page == Page.History -> historyState.SaveableStateProvider("history") {
+                            HistoryScreen(
+                                records = state.history,
+                                onOpen = { resultId = it.startedAtMs },
+                                onBack = goBack,
+                            )
+                        }
                         page == Page.Customize -> CustomizeScreen(
                             config = selectedConfig,
                             onBack = goBack,
@@ -116,11 +121,20 @@ fun ScattiApp(state: AppState, actions: AppActions) {
             }
         }
 
-        state.error?.let { error ->
+        if (state.sharingImage) {
+            AlertDialog(
+                onDismissRequest = actions::cancelShareImage,
+                title = { Text("Preparo l’immagine") },
+                text = { LinearProgressIndicator() },
+                confirmButton = {
+                    TextButton(onClick = actions::cancelShareImage) { Text("Annulla") }
+                },
+            )
+        } else if (state.error != null) {
             AlertDialog(
                 onDismissRequest = actions::dismissError,
                 title = { Text("Attenzione") },
-                text = { Text(error) },
+                text = { Text(state.error, Modifier.verticalScroll(rememberScrollState())) },
                 confirmButton = {
                     TextButton(onClick = actions::dismissError) { Text("Chiudi") }
                 },

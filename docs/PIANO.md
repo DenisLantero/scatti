@@ -22,15 +22,16 @@ La preparazione, la corsa lenta e lo stretching restano fuori dalla serie.
 | Evento | Comportamento verificabile |
 | --- | --- |
 | Prima del via | L’app offre la prova dei bip e avvisa se rileva volume nullo o cuffie. |
-| Anteprima | Un tocco sceglie la direzione della corsa. La bandiera appare alla distanza impostata. |
+| Anteprima | La mappa mostra i sensi disponibili sulla strada. Il movimento suggerisce il senso di corsa e un tocco lo fissa. |
+| Camminata | Il punto blu e la bandiera seguono gli spostamenti prima del via e durante il recupero. |
 | Prova senza GPS | La simulazione mostra lo scatto e i metri mancanti senza avviare il cronometro o salvare risultati. |
 | Avvio | L’app cerca una posizione GPS prima del conto alla rovescia di 10 s. Mostra tempo di ricerca, precisione e satelliti disponibili. |
 | Segnale insufficiente | Dopo 45 s, la serie si mette in pausa in attesa di **Riprendi**. |
 | Via | Un bip distinto avvia insieme il cronometro e la misura della distanza. |
 | Scatto | L’app stima la distanza percorsa, comprese le curve. Esclude i movimenti durante il recupero. |
-| Arrivo | Un bip indica la distanza raggiunta. L’app salva tempo, traccia e qualità della misura. |
+| Arrivo | Due bip lunghi e due vibrazioni segnalano l’arrivo. L’app salva tempo, traccia e qualità della misura. |
 | Recupero | Gli ultimi 10 s fanno parte del recupero. Con 60 s, il via successivo arriva dopo 60 s. |
-| Ultimo arrivo | L’app emette il segnale di fine serie e apre il riepilogo senza altro recupero. |
+| Ultimo arrivo | Tre note ascendenti e tre vibrazioni indicano la fine della serie. L’app apre il riepilogo. |
 | Pausa | L’app e la notifica sospendono la serie. Uno scatto interrotto rimane da rifare. |
 | Ripresa | La stessa ripetizione riparte dopo 10 s di conto alla rovescia e con GPS disponibile. |
 | Fine anticipata | Lo storico conserva soltanto gli scatti conclusi e indica la serie parziale. |
@@ -47,12 +48,14 @@ La [documentazione di Android](https://developer.android.com/reference/android/l
 
 - La serie e il salvataggio funzionano senza connessione.
 - Lo storico conserva data, configurazione, tempi e tracce dei soli scatti conclusi sul telefono.
+- Il programma raggruppa le prime cinque date locali per distanza. La vista completa include giorni extra e distanze personalizzate.
 - La selezione di un tempo evidenzia lo scatto corrispondente sulla mappa.
 - L’anteprima, la mappa facoltativa della serie e il riepilogo usano gli sfondi di OpenStreetMap.
 - Il fornitore riceve la zona visualizzata. A schermo spento la mappa sospende le richieste.
-- La linea tratteggiata e la bandiera proiettano i metri mancanti nella direzione di corsa.
+- La linea tratteggiata segue le curve disponibili. La modalità libera proietta i metri mancanti in linea retta.
 - Senza rete restano visibili i tempi e le linee dei percorsi.
-- La condivisione manuale genera testo con i tempi e gli avvisi di qualità, senza coordinate.
+- La condivisione testuale include tempi e avvisi di qualità, senza coordinate.
+- La condivisione dell’immagine richiede conferma e mostra mappa, direzioni, distanze e tempi dell’intera serie.
 - La cancellazione di una serie rimuove i risultati e le relative tracce dal dispositivo.
 
 ## Consegna e responsabilità
@@ -81,4 +84,4 @@ Gli agenti lavorano su cartelle separate dopo la pubblicazione del piano.
 Un emulatore verifica la logica con dati noti. La precisione sul campo richiede un telefono reale.
 Su un tratto misurato, confrontare il bip con il passaggio al traguardo e annotare lo scarto.
 Ripetere la prova a schermo spento, con il telefono nella tasca usata per gli allenamenti.
-Verificare anche la riconoscibilità dei bip e la disponibilità dei comandi sulla schermata di blocco.
+Verificare anche la riconoscibilità dei bip e delle vibrazioni e la disponibilità dei comandi sulla schermata di blocco.

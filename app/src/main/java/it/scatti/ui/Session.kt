@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -202,7 +203,8 @@ private fun GpsPause(gps: GpsStatus, rep: Int, onSettings: () -> Unit) {
 @Composable
 private fun LiveMapPanel(state: AppState, actions: AppActions) {
     val session = state.session ?: return
-    val bearing = state.bearing
+    val bearing = state.bearing ?: state.lastMovementBearing
+    var reverse by remember { mutableStateOf<Double?>(null) }
     val settingDirection = session.phase != Phase.SPRINT
     val label = if (bearing == null && settingDirection) "Tocca la direzione" else "Arrivo stimato"
     Row(
@@ -215,7 +217,7 @@ private fun LiveMapPanel(state: AppState, actions: AppActions) {
             fontWeight = FontWeight.Bold, fontSize = 17.sp, lineHeight = 21.sp,
         )
         if (bearing != null && settingDirection) {
-            TextButton(onClick = { actions.setBearing((bearing + 180.0) % 360.0) }) {
+            TextButton(onClick = { actions.setBearing(reverse ?: (bearing + 180.0) % 360.0) }) {
                 Text("Inverti", fontWeight = FontWeight.Bold)
             }
         }
@@ -224,15 +226,12 @@ private fun LiveMapPanel(state: AppState, actions: AppActions) {
         }
     }
     val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
-    val height = (windowHeight * 0.35f).coerceIn(195.dp, 340.dp)
-    CourseMap(state, actions, Modifier.fillMaxWidth().height(height))
-    if (settingDirection && bearing != null) {
-        Text(
-            "L’arrivo è in linea retta. Il bip segue la distanza percorsa.",
-            Modifier.padding(top = 8.dp),
-            color = Muted, fontSize = 14.sp, lineHeight = 19.sp,
-        )
+    val height = if (settingDirection) {
+        (windowHeight - 570.dp).coerceIn(190.dp, 300.dp)
+    } else {
+        (windowHeight * 0.35f).coerceIn(195.dp, 340.dp)
     }
+    CourseMap(state, actions, Modifier.fillMaxWidth().height(height)) { reverse = it }
 }
 
 @Composable
@@ -278,6 +277,37 @@ private fun ClockPanel(state: SessionState, compact: Boolean) {
         Phase.RECOVERY -> "Recupero" to "$seconds s"
         Phase.PAUSED -> "In pausa" to "$distance m"
         Phase.FINISHED -> "Serie conclusa" to formatTime(state.sprintElapsedMs)
+    }
+    if (compact && (state.phase == Phase.COUNTDOWN || state.phase == Phase.RECOVERY)) {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Ink)
+                .padding(horizontal = 18.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    phaseName, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    color = Lime, fontSize = 19.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold,
+                )
+                val previous = state.results.lastOrNull()
+                val subtitle = if (previous == null) "Scatto di $distance m" else {
+                    "$distance m · Ultimo ${formatTime(previous.elapsedMs)}" + if (previous.weakGps) " (GPS debole)" else ""
+                }
+                Text(
+                    subtitle, Modifier.padding(top = 2.dp),
+                    color = Paper, fontSize = 15.sp, lineHeight = 20.sp,
+                )
+            }
+            BasicText(
+                value, Modifier.weight(1f),
+                style = NumberStyle.copy(
+                    color = Paper, fontWeight = FontWeight.Black,
+                    letterSpacing = (-0.045).em, textAlign = TextAlign.End,
+                ),
+                maxLines = 1, autoSize = TextAutoSize.StepBased(14.sp, 54.sp, 1.sp),
+            )
+        }
+        return
     }
     Column(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))

@@ -10,7 +10,6 @@ import android.location.LocationManager
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
-import androidx.core.net.toUri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -20,6 +19,8 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -29,8 +30,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import it.scatti.core.Phase
 import it.scatti.core.WorkoutConfig
 import it.scatti.core.WorkoutRecord
@@ -41,13 +45,18 @@ import it.scatti.service.MapLocation
 import it.scatti.service.SessionNotification
 import it.scatti.service.TrainingService
 import it.scatti.service.audioWarning
+import it.scatti.storage.CardShare
 import it.scatti.ui.ScattiApp
 import it.scatti.ui.ScattiColors
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity(), AppActions {
     private val store get() = (application as ScattiApplication).store
     private val audio by lazy { getSystemService(AudioManager::class.java) }
     private var preview: CueAudio? = null
+    private var imageJob by mutableStateOf<Job?>(null)
     private var pending: WorkoutConfig? = null
     private var dialog by mutableStateOf<StartDialog?>(null)
     private var quietMessage by mutableStateOf("")
@@ -77,23 +86,25 @@ class MainActivity : ComponentActivity(), AppActions {
         volumeControlStream = AudioManager.STREAM_MUSIC
         setContent {
             val state by store.state.collectAsStateWithLifecycle()
-            if (state.preview != null && !state.example) {
-                LifecycleResumeEffect(previewPermissionRevision) {
-                    val receiver = GpsReceiver(this@MainActivity, report = { status ->
-                        if (store.state.value.preview != null) store.gps(status)
-                    })
-                    receiver.start()
-                    onPauseOrDispose { receiver.close() }
-                }
-            }
-            if (state.mapEnabled && !state.example && (state.preview != null || state.session?.phase == Phase.SEEKING)) {
-                LifecycleResumeEffect(previewPermissionRevision) {
+            val preview = state.preview != null
+            if (state.mapEnabled && !state.example && (preview || state.session?.phase == Phase.SEEKING)) {
+                LifecycleResumeEffect(previewPermissionRevision, preview) {
                     val hints = MapLocation(this@MainActivity, store::areaHint)
                     hints.start()
-                    onPauseOrDispose { hints.close() }
+                    val receiver = if (preview) {
+                        GpsReceiver(
+                            this@MainActivity,
+                            report = { status -> if (store.state.value.preview != null) store.gps(status) },
+                            onFix = hints::previewFix,
+                        ).also { it.start() }
+                    } else null
+                    onPauseOrDispose {
+                        receiver?.close()
+                        hints.close()
+                    }
                 }
             }
-            ScattiApp(state, this)
+            ScattiApp(state.copy(sharingImage = imageJob != null), this)
             dialog?.let { notice ->
                 MaterialTheme(colorScheme = ScattiColors) { PreflightDialog(notice) }
             }
@@ -118,6 +129,7 @@ class MainActivity : ComponentActivity(), AppActions {
     }
 
     override fun onStop() {
+        cancelShareImage()
         audio.unregisterAudioDeviceCallback(deviceListener)
         stopPreview()
         super.onStop()
@@ -161,6 +173,7 @@ class MainActivity : ComponentActivity(), AppActions {
     override fun closeMap() = store.closeMap()
     override fun showExample(enabled: Boolean) = store.showExample(enabled)
     override fun setBearing(degrees: Double?) = store.setBearing(degrees)
+    override fun followRoads(enabled: Boolean) = store.followRoads(enabled)
     override fun showLiveMap(enabled: Boolean) = store.showLiveMap(enabled)
 
     override fun locationSettings() {
@@ -236,7 +249,7 @@ class MainActivity : ComponentActivity(), AppActions {
         AlertDialog(
             onDismissRequest = ::dismiss,
             title = { Text(title) },
-            text = { Text(message) },
+            text = { Text(message, Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = {
                 TextButton(onClick = {
                     if (reason == StartDialog.AUDIO) {
@@ -284,6 +297,26 @@ class MainActivity : ComponentActivity(), AppActions {
     override fun share(record: WorkoutRecord) {
         val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, record.exportText())
         startActivity(Intent.createChooser(intent, "Condividi tempi"))
+    }
+
+    override fun shareImage(record: WorkoutRecord) {
+        if (imageJob != null) return
+        val task = lifecycleScope.launch {
+            try {
+                val intent = CardShare(cacheDir).prepare(applicationContext, record)
+                startActivity(Intent.createChooser(intent, "Condividi immagine"))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                store.error("Impossibile creare o condividere l’immagine. Riprova o condividi i tempi come testo.")
+            }
+        }
+        imageJob = task
+        task.invokeOnCompletion { runOnUiThread { if (imageJob === task) imageJob = null } }
+    }
+
+    override fun cancelShareImage() {
+        imageJob?.cancel()
     }
 
     override fun delete(record: WorkoutRecord) = store.delete(record)
